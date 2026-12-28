@@ -16,24 +16,34 @@ type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dire
 const todayRome = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-function useSeen(contents: Contents, loaded: boolean) {
+// Punto zero dichiarato da Ezio il 2026-12-28: al primo caricamento
+// riuscito con questa versione, tutti i contenuti già presenti sono
+// considerati visti (nessun badge). Solo inserimenti/modifiche
+// successive mostrano il badge Novità. Per un nuovo punto zero basta
+// cambiare questa versione.
+const BASELINE_VERSION = '2026-12-28-punto-zero';
+
+function useSeen(contents: Contents, loadedOk: boolean) {
   const [seen, setSeen] = useState<Record<string, string>>(() => {
     try { return JSON.parse(localStorage.getItem('adi-seen') || '{}'); } catch { return {}; }
   });
+  const [baselineReady, setBaselineReady] = useState(
+    () => localStorage.getItem('adi-baseline') === BASELINE_VERSION,
+  );
   useEffect(() => { localStorage.setItem('adi-seen', JSON.stringify(seen)); }, [seen]);
-  // First opening: punto zero, no badges.
   useEffect(() => {
-    if (!loaded || localStorage.getItem('adi-baseline')) return;
+    if (!loadedOk || baselineReady) return;
     const base: Record<string, string> = {};
     const all = [...contents.programmi, ...contents.comunicazioni, ...contents.ebook, ...contents.cantici, ...contents.dirette, ...contents.contatti, ...contents.social];
     for (const i of all) base[i.codice] = i.aggiornato;
     if (contents.immagineSocialAggiornato) base['immagine-social'] = contents.immagineSocialAggiornato;
-    localStorage.setItem('adi-baseline', '1');
+    localStorage.setItem('adi-baseline', BASELINE_VERSION);
     setSeen(base);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loaded]);
+    setBaselineReady(true);
+  }, [contents, loadedOk, baselineReady]);
   const isNew = useCallback((codice: string, aggiornato: string) =>
-    Boolean(aggiornato) && aggiornato !== 'default' && seen[codice] !== aggiornato, [seen]);
+    baselineReady && Boolean(aggiornato) && aggiornato !== 'default' && seen[codice] !== aggiornato,
+  [baselineReady, seen]);
   const mark = useCallback((codice: string, aggiornato: string) =>
     setSeen((s) => (s[codice] === aggiornato ? s : { ...s, [codice]: aggiornato })), []);
   return { isNew, mark };
@@ -50,19 +60,22 @@ export default function App() {
   });
   const [contents, setContents] = useState<Contents>(emptyContents);
   const [loaded, setLoaded] = useState(false);
+  const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
   const [preview, setPreview] = useState(false);
-  const { isNew, mark } = useSeen(contents, loaded);
+  const { isNew, mark } = useSeen(contents, loadedOk);
   const [, setTick] = useState(0);
 
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
       setContents(await loadContents());
+      setLoadedOk(true);
       setError('');
     } catch {
+      setLoadedOk(false);
       setError('Contenuti non aggiornati: controlla la connessione e tocca Aggiorna.');
     } finally {
       setLoaded(true);
