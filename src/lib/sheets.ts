@@ -162,7 +162,7 @@ export async function loadContents(): Promise<Contents> {
       codice: get(r, 'Codice') || `diretta-${i}`, etichetta: get(r, 'Etichetta'),
       link: get(r, 'Link YouTube', 'Link'), aggiornato: get(r, 'Aggiornato'),
       copertina: get(r, 'Copertina'), condivisione: yes(get(r, 'Consenti condivisione')),
-    })).filter((d) => d.etichetta), overrides, 'dirette'),
+    })).filter((d) => d.etichetta || d.codice === 'copertina-dirette'), overrides, 'dirette'),
     contatti: applyOverrides(contatti.map((r, i) => ({
       codice: get(r, 'Codice') || `contatto-${i}`, nome: get(r, 'Nome'), cognome: get(r, 'Cognome'),
       ruolo: get(r, 'Ruolo'), telefono: get(r, 'Telefono'), cellulare: get(r, 'Cellulare'),

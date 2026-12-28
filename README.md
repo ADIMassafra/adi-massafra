@@ -10,7 +10,7 @@ Dentro l'app ci sono le sezioni che già conosci:
 - **Comunicazioni**
 - **Ebook Classe Biblica**
 - **Cantici**
-- **Dirette**
+- **Dirette** (da collaboratore, **Modifica copertina** fa scegliere l'immagine dalla galleria del dispositivo: viene caricata su Supabase e l'indirizzo salvato nel foglio Google, così la vedono tutti i lettori)
 - **Contatti** e **Social**
 
 I lettori vedono i contenuti in sola lettura. Solo tu e i collaboratori autorizzati (gli "admin") potete entrare con email e password per modificare i contenuti e vedere l'elenco degli iscritti.

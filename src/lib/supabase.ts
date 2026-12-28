@@ -47,6 +47,40 @@ export async function saveOverride(sezione: string, codice: string, dati: Record
   if (!res.ok || !body.ok) throw new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.');
 }
 
+/** Carica la copertina Dirette scelta dalla galleria e ne restituisce
+ *  l'indirizzo pubblico. Passa da un indirizzo firmato creato dal
+ *  server (solo collaboratori); se quello non risponde prova il
+ *  caricamento diretto nel bucket, come l'immagine Social. */
+export async function uploadDiretteCover(blob: Blob, ext: string): Promise<string> {
+  if (!supabase) throw new Error('Supabase non configurato');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo come collaboratore, poi riprova.');
+  try {
+    const res = await fetch('/api/upload-cover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ ext }),
+    });
+    const body = await res.json().catch(() => ({})) as {
+      ok?: boolean; path?: string; token?: string; publicUrl?: string; error?: string;
+    };
+    if (!res.ok || !body.ok || !body.path || !body.token || !body.publicUrl) {
+      throw new Error(body.error || 'Caricamento non riuscito: riprova tra poco.');
+    }
+    const { error } = await supabase.storage.from('social')
+      .uploadToSignedUrl(body.path, body.token, blob, { contentType: blob.type || undefined });
+    if (error) throw error;
+    return body.publicUrl;
+  } catch (e) {
+    // Riserva: caricamento diretto (permessi admin sul bucket).
+    const path = `copertina-dirette/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
+    const { error } = await supabase.storage.from('social')
+      .upload(path, blob, { contentType: blob.type || undefined });
+    if (error) throw e instanceof Error ? e : new Error('Caricamento non riuscito: riprova tra poco.');
+    return supabase.storage.from('social').getPublicUrl(path).data.publicUrl;
+  }
+}
+
 export async function registerParticipation(p: {
   programma_codice: string; programma_titolo: string; programma_data: string;
   nome: string; cognome: string; partecipanti: number;

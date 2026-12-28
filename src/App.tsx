@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   siFacebook, siInstagram, siYoutube, siWhatsapp, siTelegram, siTiktok,
   siX, siThreads, siMessenger, siSpotify,
@@ -6,7 +6,7 @@ import {
 import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emptyContents, iconEmoji, iconName } from './lib/types';
 import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
-import { registerParticipation, saveOverride, supabase } from './lib/supabase';
+import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor } from './Admin';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
@@ -869,6 +869,54 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
 
 const youtubeId = (link: string) => (link || '').match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
 
+/** Prepara la copertina scelta dalla galleria: se non è enorme resta
+ *  l'originale (qualità intatta); le foto molto grandi vengono
+ *  ridotte a 1920px con qualità alta, così si caricano in fretta e
+ *  si vedono bene su ogni dispositivo. */
+async function prepareCover(file: File): Promise<{ blob: Blob; ext: string }> {
+  const nameExt = (file.name.split('.').pop() || '').toLowerCase();
+  if (!file.type.startsWith('image/') && !['heic', 'heif'].includes(nameExt)) {
+    throw new Error('Scegli un’immagine dalla galleria.');
+  }
+  if (file.size > 25 * 1024 * 1024) throw new Error('Immagine troppo grande: scegliene una più leggera.');
+  const extOf = (type: string) => type === 'image/png' ? 'png'
+    : type === 'image/webp' ? 'webp' : type === 'image/gif' ? 'gif'
+    : type === 'image/avif' ? 'avif' : 'jpg';
+  try {
+    const bmp = await createImageBitmap(file);
+    const maxSide = Math.max(bmp.width, bmp.height);
+    if (maxSide <= 1920 && file.size <= 4 * 1024 * 1024) {
+      bmp.close();
+      return { blob: file, ext: extOf(file.type) };
+    }
+    const scale = Math.min(1, 1920 / maxSide);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bmp.width * scale));
+    canvas.height = Math.max(1, Math.round(bmp.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('canvas');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    bmp.close();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, 'image/jpeg', 0.92));
+    if (!blob) throw new Error('canvas');
+    return { blob, ext: 'jpg' };
+  } catch (e) {
+    if (e instanceof Error && e.message.startsWith('Scegli')) throw e;
+    // Formato che il browser non sa leggere (es. HEIC su alcuni
+    // telefoni): carica l'originale se non è troppo pesante.
+    if (file.size <= 6 * 1024 * 1024 && ['heic', 'heif'].includes(nameExt)) {
+      return { blob: file, ext: nameExt };
+    }
+    if (file.size <= 6 * 1024 * 1024 && file.type.startsWith('image/')) {
+      return { blob: file, ext: extOf(file.type) };
+    }
+    throw new Error('Immagine non leggibile: provane un’altra dalla galleria.');
+  }
+}
+
 function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 } & AdminProps) {
@@ -878,6 +926,8 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
   // il return dell'editor, Aggiungi/Modifica facevano crashare React
   // ("Rendered fewer hooks than expected") e i pulsanti Dirette non andavano.
   const [banner, setBanner] = useState('');
+  const [coverBusy, setCoverBusy] = useState(false);
+  const coverInput = useRef<HTMLInputElement>(null);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   if (editing) return <EditorView sectionId="dirette" initial={editing}
     onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
@@ -932,16 +982,33 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
       {cover && <img className="dirette-cover" src={cover} alt="" />}
       {isAdmin && <div className="dirette-admin-actions">
       <button type="button" className="primary dirette-action-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>
-      <button type="button" className="primary dirette-action-btn" onClick={async () => {
-        const url = prompt('Indirizzo immagine di copertina', cover); if (url === null) return;
-        try {
-          await saveOverride('dirette', 'copertina-dirette', { etichetta: '', link: '', copertina: url.trim() });
-          onSaved();
-        } catch {
-          setBanner('Copertina non salvata: riprova tra poco.');
-          setTimeout(() => setBanner(''), 3000);
-        }
-      }}>Modifica copertina</button>
+      <button type="button" className="primary dirette-action-btn" disabled={coverBusy}
+        onClick={() => coverInput.current?.click()}>
+        {coverBusy ? 'Caricamento…' : 'Modifica copertina'}
+      </button>
+      <input ref={coverInput} type="file" accept="image/*" hidden aria-label="Scegli la copertina dalla galleria"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          setCoverBusy(true);
+          setBanner('Caricamento copertina…');
+          try {
+            const { blob, ext } = await prepareCover(file);
+            const url = await uploadDiretteCover(blob, ext);
+            // Solo il campo copertina: etichetta e resto della riga
+            // nel foglio restano com'erano (merge lato Apps Script).
+            await saveOverride('dirette', 'copertina-dirette', { copertina: url });
+            onSaved();
+            setBanner('Copertina aggiornata.');
+          } catch (err) {
+            setBanner(err instanceof Error && err.message
+              ? err.message : 'Copertina non salvata: riprova tra poco.');
+          } finally {
+            setCoverBusy(false);
+            setTimeout(() => setBanner(''), 3000);
+          }
+        }} />
       </div>}
       <div className="cards dirette-cards">
         {entries.map((d) => (
