@@ -1,6 +1,23 @@
 import { adminClient } from "./_push.js";
 
 export default async function handler(req, res) {
+  if (req.method === "GET") {
+    const config = {
+      supabaseUrl: Boolean(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL),
+      serviceRoleKey: Boolean(process.env.SUPABASE_SERVICE_ROLE_KEY),
+      vapidPublicKey: Boolean(process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY),
+      vapidPrivateKey: Boolean(process.env.VAPID_PRIVATE_KEY),
+      cronSecret: Boolean(process.env.CRON_SECRET),
+    };
+    try {
+      const sb = adminClient();
+      const { error } = await sb.from("push_subscriptions").select("id", { count: "exact", head: true });
+      if (error) throw error;
+      return res.status(200).json({ ok: true, config, tabella: true });
+    } catch (e) {
+      return res.status(500).json({ ok: false, config, tabella: false, error: String(e.message || e) });
+    }
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "Metodo non consentito" });
   try {
     const { subscription, userAgent } = req.body || {};
