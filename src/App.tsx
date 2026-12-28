@@ -166,6 +166,8 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
       <img className="logo" src="/logo.png" alt="ADI Massafra" />
       <h1>ADI Massafra</h1>
       <section className="verse">
+        <img className="verse-bg" src="/bibbia-aperta.jpg" alt="" aria-hidden draggable={false} />
+        <div className="verse-veil" aria-hidden />
         <div className="verse-head">
           <span>Versetto del giorno</span>
           <span>{date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
