@@ -473,3 +473,8 @@ button:disabled{opacity:.6}
 .dirette-admin-actions{display:flex;gap:.75rem;margin:0 0 1.25rem}
 .dirette-action-btn{flex:1 1 0;min-width:0;min-height:3.5rem;padding:.75rem .625rem;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
 @media(max-width:359px){.dirette-admin-actions{gap:.5rem}.dirette-action-btn{padding-left:.375rem;padding-right:.375rem}}
+
+/* Senza pulsante Aggiorna (solo app esterna): titolo sezione centrato */
+.topbar { display: grid; grid-template-columns: 1fr auto 1fr; }
+.topbar .back { justify-self: start; }
+.topbar-title { text-align: center; }

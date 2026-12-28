@@ -6,11 +6,12 @@ import {
 import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emptyContents, iconEmoji, iconName } from './lib/types';
 import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
+import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor } from './Admin';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw, Eye, EyeOff, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, Eye, EyeOff, Minus, Plus } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -57,36 +58,52 @@ const Pill = () => <span className="pill">Novità</span>;
 
 export default function App() {
   const [view, setView] = useState<View>(() => {
-    const sezione = new URLSearchParams(window.location.search).get('sezione');
-    const valid: View[] = ['programmi', 'comunicazioni', 'ebook', 'cantici', 'dirette', 'contatti', 'social'];
+    const sezione = currentParams().get('sezione');
+    const valid: View[] = ['programmi', 'comunicazioni', 'ebook', 'cantici', 'dirette', 'contatti', 'social', 'admin'];
     return sezione && valid.includes(sezione as View) ? (sezione as View) : 'home';
   });
   const [contents, setContents] = useState<Contents>(emptyContents);
   const [loaded, setLoaded] = useState(false);
   const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState('');
-  const [refreshing, setRefreshing] = useState(false);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [preview, setPreview] = useState(false);
+  const [preview, setPreview] = useState(() => currentParams().get('anteprima') === '1');
   const { isNew, mark } = useSeen(contents, loadedOk);
   const [, setTick] = useState(0);
 
   const load = useCallback(async () => {
-    setRefreshing(true);
     try {
       setContents(await loadContents());
       setLoadedOk(true);
       setError('');
     } catch {
       setLoadedOk(false);
-      setError('Contenuti non aggiornati: controlla la connessione e tocca Aggiorna.');
+      setError('Contenuti non aggiornati: controlla la connessione e ricarica la pagina trascinando giù.');
     } finally {
       setLoaded(true);
-      setRefreshing(false);
     }
   }, []);
 
   useEffect(() => { void load(); void registerServiceWorker(); void ensureSubscribed(); }, [load]);
+  // Posizione di scorrimento: salvata per pagina e ripristinata una
+  // sola volta dopo il ricaricamento, quando i contenuti sono arrivati.
+  const scrollRestored = useRef(false);
+  useEffect(() => {
+    const onScroll = () => {
+      try { sessionStorage.setItem(`adi-scroll:${window.location.search}`, String(window.scrollY)); } catch { /* ignore */ }
+    };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    if (!loaded || scrollRestored.current) return;
+    scrollRestored.current = true;
+    try {
+      const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+      const y = Number(sessionStorage.getItem(`adi-scroll:${window.location.search}`) || 0);
+      if (nav?.type === 'reload' && y > 0) window.scrollTo(0, y);
+    } catch { /* ignore */ }
+  }, [loaded]);
   // Verse/expiry rollover while the app stays open.
   useEffect(() => {
     const t = setInterval(() => setTick((x) => x + 1), 60000);
@@ -132,7 +149,13 @@ export default function App() {
   // React invoke it as a state updater, closing the detail immediately.
   const setHeader = useCallback((f: (() => void) | null) => setHeaderBack(() => f), []);
   const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
-  const go = (v: View) => { setHeaderBack(null); setView(v); window.scrollTo(0, 0); };
+  const go = (v: View) => {
+    setHeaderBack(null); setView(v); window.scrollTo(0, 0);
+    // L'URL segue la navigazione: al pull-to-refresh si resta qui.
+    updateNav({ sezione: v === 'home' ? null : v, dettaglio: null, elenco: null,
+      cartella: null, pagina: null, modo: null, giorno: null, mese: null,
+      impostazioni: null, contenuti: null });
+  };
 
   return (
     <div className="app">
@@ -140,15 +163,13 @@ export default function App() {
         <header className="topbar">
           <button className="back" onClick={() => headerBack ? headerBack() : go('home')}><ArrowLeft size={16} aria-hidden /> {headerBack ? 'Indietro' : 'Menù'}</button>
           <span className="topbar-title">{sectionTitle[view]}</span>
-          <button className="refresh" onClick={() => void load()}><RefreshCw size={14} aria-hidden /> {refreshing ? '…' : 'Aggiorna'}</button>
         </header>
       )}
       {error && <div className="error">{error}</div>}
       {!loaded && <p className="loading">Caricamento…</p>}
 
       {view === 'home' && (
-        <Home counts={counts} onGo={go} onRefresh={() => void load()} refreshing={refreshing}
-          isAdmin={showAdmin} />
+        <Home counts={counts} onGo={go} isAdmin={showAdmin} />
       )}
       {view === 'programmi' && (
         <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
@@ -168,7 +189,7 @@ export default function App() {
       {view === 'admin' && <Admin contents={contents} onSaved={() => void load()} />}
 
       {isAdmin && (
-        <button className={`preview-pill ${preview ? 'exit' : ''}`} onClick={() => setPreview((p) => !p)}>
+        <button className={`preview-pill ${preview ? 'exit' : ''}`} onClick={() => { updateNav({ anteprima: preview ? null : '1' }); setPreview((p) => !p); }}>
           {preview ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
           {preview ? 'Esci dall’anteprima' : 'Anteprima lettori'}
         </button>
@@ -240,9 +261,8 @@ function NotifyBanner() {
   );
 }
 
-function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
-  counts: Record<string, number>; onGo: (v: View) => void;
-  onRefresh: () => void; refreshing: boolean; isAdmin: boolean;
+function Home({ counts, onGo, isAdmin }: {
+  counts: Record<string, number>; onGo: (v: View) => void; isAdmin: boolean;
 }) {
   const { verse, date } = verseOfDay();
   const menu = [
@@ -258,7 +278,6 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
   ];
   return (
     <main className="home">
-      <button className="refresh floating" onClick={onRefresh}>{refreshing ? '…' : 'Aggiorna'}</button>
       <div className="home-head">
         <img className="logo" src="/logo.jpg" alt="Logo Adi Massafra: fiamma dorata sopra la Sacra Bibbia aperta" />
         <h1>ADI Massafra</h1>
@@ -322,12 +341,17 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   mark: (c: string, a: string) => void; today: string;
 } & AdminProps) {
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
-  const [month, setMonth] = useState(today.slice(0, 7));
-  const [mode, setMode] = useState<'settimana' | 'mese'>('settimana');
-  const [detail, setDetail] = useState<Programme | null>(null);
-  const [elenco, setElenco] = useState<Programme | null>(null);
+  const [month, setMonth] = useState(() => currentParams().get('mese') || today.slice(0, 7));
+  const [mode, setMode] = useState<'settimana' | 'mese'>(() => currentParams().get('mese') ? 'mese' : 'settimana');
+  const [detailCodice, setDetailCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const [elencoCodice, setElencoCodice] = useState<string | null>(() => currentParams().get('elenco'));
+  const detail = items.find((p) => p.codice === detailCodice) ?? null;
+  const elenco = items.find((p) => p.codice === elencoCodice) ?? null;
+  const setDetail = (p: Programme | null) => { setDetailCodice(p?.codice ?? null); updateNav({ dettaglio: p?.codice ?? null }); };
+  const setElenco = (p: Programme | null) => { setElencoCodice(p?.codice ?? null); updateNav({ elenco: p?.codice ?? null }); };
   const [highlight, setHighlight] = useState('');
-  const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [selectedDate, setSelectedDateState] = useState<string | null>(() => currentParams().get('giorno'));
+  const setSelectedDate = (d: string | null) => { setSelectedDateState(d); updateNav({ giorno: d }); };
   const [registered, setRegistered] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
   });
@@ -360,14 +384,15 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   const lead = (first.getDay() + 6) % 7;
   const moveMonth = (delta: number) => {
     const d = new Date(y, m - 1 + delta, 1);
-    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    setMonth(next); updateNav({ mese: next });
     setSelectedDate(null);
   };
   const openProgramme = (p: Programme) => { mark(p.codice, p.aggiornato); setDetail(p); };
   const jumpUnread = () => {
     const p = unread[0];
     if (!p) return;
-    setMonth(p.data.slice(0, 7)); setMode('mese'); setSelectedDate(null); setHighlight(p.codice);
+    setMonth(p.data.slice(0, 7)); updateNav({ mese: p.data.slice(0, 7) }); setMode('mese'); setSelectedDate(null); setHighlight(p.codice);
     mark(p.codice, p.aggiornato);
     setTimeout(() => document.getElementById(`prog-${p.codice}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
   };
@@ -452,7 +477,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
       {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ data: today, ora: '18:30' })}>+ Aggiungi programma</button>}
       <div className="list-head">
         <h2>Programmi in arrivo</h2>
-        <button className="toggle" aria-pressed={mode === 'mese'} onClick={() => { setSelectedDate(null); setMode(mode === 'settimana' ? 'mese' : 'settimana'); }}>
+        <button className="toggle" aria-pressed={mode === 'mese'} onClick={() => { setSelectedDate(null); updateNav({ mese: mode === 'settimana' ? month : null }); setMode(mode === 'settimana' ? 'mese' : 'settimana'); }}>
           {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
         </button>
       </div>
@@ -545,7 +570,9 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader, isAdmin, onSave
   items: Notice[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; showDate: boolean;
 } & AdminProps) {
-  const [detail, setDetail] = useState<Notice | null>(null);
+  const [detailCodice, setDetailCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const detail = items.find((n) => n.codice === detailCodice) ?? null;
+  const setDetail = (n: Notice | null) => { setDetailCodice(n?.codice ?? null); updateNav({ dettaglio: n?.codice ?? null }); };
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : detail ? () => setDetail(null) : null); },[editing,detail,onHeader]);
   if (editing) return <EditorView sectionId="comunicazioni" initial={editing}
@@ -588,8 +615,11 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
   items: Ebook[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 } & AdminProps) {
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
-  const [open, setOpen] = useState<Ebook | null>(null);
-  const [page, setPage] = useState(1);
+  const [openCodice, setOpenCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const open = items.find((e) => e.codice === openCodice) ?? null;
+  const setOpen = (e: Ebook | null) => { setOpenCodice(e?.codice ?? null); updateNav({ dettaglio: e?.codice ?? null, pagina: null }); };
+  const [page, setPageState] = useState(() => Math.max(1, Number(currentParams().get('pagina')) || 1));
+  const setPage = (n: number) => { setPageState(n); updateNav({ pagina: n > 1 ? String(n) : null }); };
   const [zoom, setZoom] = useState(1);
   const [fallbackFull, setFallbackFull] = useState(false);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
@@ -752,10 +782,18 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   items: Hymn[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
 }) {
-  const [folder, setFolder] = useState<string | null>(null);
+  const [folder, setFolderState] = useState<string | null>(() => currentParams().get('cartella'));
+  const setFolder = (f: string | null) => { setFolderState(f); updateNav({ cartella: f }); };
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Hymn | null>(null);
-  const [mode, setMode] = useState<'testo' | 'musicisti'>('testo');
+  const [openCodice, setOpenCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const open = items.find((h) => h.codice === openCodice) ?? null;
+  const setOpen = (h: Hymn | null) => {
+    setOpenCodice(h?.codice ?? null);
+    updateNav({ dettaglio: h?.codice ?? null, cartella: h ? (h.cartella || 'Inni di Lode') : folder, modo: null });
+    if (h) setFolderState(h.cartella || 'Inni di Lode');
+  };
+  const [mode, setModeState] = useState<'testo' | 'musicisti'>(() => currentParams().get('modo') === 'musicisti' ? 'musicisti' : 'testo');
+  const setMode = (m: 'testo' | 'musicisti') => { setModeState(m); updateNav({ modo: m === 'musicisti' ? 'musicisti' : null }); };
   const [semis, setSemis] = useState(0);
   const [musicistiUnlocked, setMusicistiUnlocked] = useState(musicistiRemembered);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
@@ -920,7 +958,9 @@ async function prepareCover(file: File): Promise<{ blob: Blob; ext: string }> {
 function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 } & AdminProps) {
-  const [open, setOpen] = useState<Diretta | null>(null);
+  const [openCodice, setOpenCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const open = items.find((d) => d.codice === openCodice) ?? null;
+  const setOpen = (d: Diretta | null) => { setOpenCodice(d?.codice ?? null); updateNav({ dettaglio: d?.codice ?? null }); };
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   // Tutti gli hook prima di qualsiasi return condizionale: con useState dopo
   // il return dell'editor, Aggiungi/Modifica facevano crashare React
@@ -1031,7 +1071,9 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
 function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Contact[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 } & AdminProps) {
-  const [open, setOpen] = useState<Contact | null>(null);
+  const [openCodice, setOpenCodice] = useState<string | null>(() => currentParams().get('dettaglio'));
+  const open = items.find((c) => c.codice === openCodice) ?? null;
+  const setOpen = (c: Contact | null) => { setOpenCodice(c?.codice ?? null); updateNav({ dettaglio: c?.codice ?? null }); };
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   if (editing) return <EditorView sectionId="contatti" initial={editing}

@@ -4,6 +4,7 @@ import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
 import ElencoIscritti, { type Iscrizione } from './Iscritti';
+import { currentParams, updateNav } from './lib/nav';
 import type { Cancellazione } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
@@ -110,7 +111,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [user, setUser] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
   const [msg, setMsg] = useState('');
-  const [section, setSection] = useState(SECTIONS[0]);
+  const [section, setSectionState] = useState(
+    () => SECTIONS.find((x) => x.id === currentParams().get('contenuti')) ?? SECTIONS[0]);
+  const setSection = (x: typeof SECTIONS[number]) => { setSectionState(x); updateNav({ contenuti: x.id }); };
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [iscrizioni, setIscrizioni] = useState<Iscrizione[]>([]);
   const [cancellazioni, setCancellazioni] = useState<Cancellazione[]>([]);
@@ -125,7 +128,14 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
   const [addNome,setAddNome]=useState(''); const [addCognome,setAddCognome]=useState(''); const [addPeople,setAddPeople]=useState(1); const [addMsg,setAddMsg]=useState(''); const [addBusy,setAddBusy]=useState(false);
-  const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli'>('menu');
+  type AdminView = 'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli';
+  const [view, setViewState] = useState<AdminView>(() => {
+    const v = currentParams().get('impostazioni');
+    const valid: AdminView[] = ['password','collaboratori','iscritti','social','contenuti','fogli'];
+    return v && valid.includes(v as AdminView) ? (v as AdminView) : 'menu';
+  });
+  // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
+  const setView = (v: AdminView) => { setViewState(v); updateNav({ impostazioni: v === 'menu' ? null : v }); };
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (editing) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [Boolean(editing), section.id]);
