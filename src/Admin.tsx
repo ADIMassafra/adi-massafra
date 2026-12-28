@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
-import { registrationAdmin, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
+import { fetchRegistrations, registrationAdmin, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -168,8 +168,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
 
   const loadIscrizioni = useCallback(async () => {
     if (!supabase || !isAdmin) return;
-    const { data } = await supabase.from('iscrizioni').select('*').order('created_at');
-    setIscrizioni((data as Iscrizione[]) ?? []);
+    setIscrizioni(await fetchRegistrations<Iscrizione>());
   }, [isAdmin]);
   useEffect(() => { void loadIscrizioni(); }, [loadIscrizioni]);
 

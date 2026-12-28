@@ -1,5 +1,6 @@
 import { randomUUID } from "crypto";
 import { sheetsWrite } from "./_sheets.js";
+import { insertRegistration } from "./_registrations.js";
 
 // Iscrizione lettore: va su Supabase (elenco nell'app esterna) e,
 // se collegato, anche nel foglio privato delle iscrizioni condiviso
@@ -15,22 +16,16 @@ export default async function handler(req, res) {
   }
   const id = randomUUID();
   const iscrittoIl = new Date().toISOString();
-  const url = "https://ommmagmgxamnaitfvttl.supabase.co";
-  const anon = process.env.VITE_SUPABASE_ANON_KEY;
-  const r = await fetch(`${url}/rest/v1/iscrizioni`, {
-    method: "POST",
-    headers: {
-      apikey: anon, Authorization: `Bearer ${anon}`,
-      "Content-Type": "application/json", Prefer: "return=minimal",
-    },
-    body: JSON.stringify({
+  try {
+    await insertRegistration({
       id, programma_codice: String(p.programma_codice),
       programma_titolo: String(p.programma_titolo || ""),
-      programma_data: String(p.programma_data || ""),
-      nome, cognome, partecipanti,
-    }),
-  });
-  if (!r.ok) return res.status(500).json({ ok: false, error: "Iscrizione non riuscita: riprova tra poco." });
+      programma_data: String(p.programma_data || "") || null,
+      nome, cognome, partecipanti, created_at: iscrittoIl,
+    });
+  } catch {
+    return res.status(500).json({ ok: false, error: "Iscrizione non riuscita: riprova tra poco." });
+  }
   const sheet = await sheetsWrite({
     action: "register", id,
     programma_codice: String(p.programma_codice),

@@ -410,3 +410,9 @@ button:disabled{opacity:.6}
 .cards .card-row strong{font-size:1rem;font-weight:600;line-height:1.375}
 @media(min-width:640px){.cards .card-row strong{font-size:1.125rem}}
 .diretta-title{font-size:clamp(1.25rem,5.5vw,1.6rem)}
+
+/* Selettore partecipanti identico Muse: − numero + */
+.people-field{display:grid;gap:.375rem;font-size:.875rem;font-weight:500;line-height:1.375}
+.people-selector{display:flex;align-items:center;gap:.75rem}
+.people-selector button{flex:0 0 auto;width:3rem;height:3rem;border-radius:999px;border:1px solid var(--border);background:var(--surface);color:var(--text);display:flex;align-items:center;justify-content:center;padding:0}
+.people-selector input{width:7rem;max-width:7rem;text-align:center;font-size:1.125rem;font-weight:600;font-variant-numeric:tabular-nums}

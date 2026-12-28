@@ -85,3 +85,12 @@ export async function syncSheet(): Promise<{ ok: boolean; configured?: boolean; 
   });
   return await res.json().catch(() => ({ ok: false, error: 'Sincronizzazione non riuscita.' }));
 }
+
+export async function fetchRegistrations<T>() {
+  if (!supabase) return [] as T[];
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return [] as T[];
+  const res = await fetch('/api/registrations', { headers: { Authorization: `Bearer ${session.access_token}` } });
+  const body = await res.json().catch(() => ({})) as { iscrizioni?: T[] };
+  return res.ok && Array.isArray(body.iscrizioni) ? body.iscrizioni : [] as T[];
+}

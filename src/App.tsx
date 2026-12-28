@@ -9,7 +9,7 @@ import { verseOfDay } from './lib/verses';
 import { registerParticipation, saveOverride, supabase } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor } from './Admin';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw, Eye, EyeOff, Minus, Plus } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -474,7 +474,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
 function Partecipa({ programme, done, onDone }: { programme: Programme; done: boolean; onDone: () => void }) {
   const [nome, setNome] = useState('');
   const [cognome, setCognome] = useState('');
-  const [partecipanti, setPartecipanti] = useState(1);
+  const [partecipanti, setPartecipanti] = useState('1');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   if (done) return <p className="registered big">Iscrizione registrata</p>;
@@ -486,7 +486,7 @@ function Partecipa({ programme, done, onDone }: { programme: Programme; done: bo
       await registerParticipation({
         programma_codice: programme.codice, programma_titolo: programme.attivita,
         programma_data: programme.data, nome: nome.trim(), cognome: cognome.trim(),
-        partecipanti: Math.max(1, partecipanti),
+        partecipanti: Math.min(50, Math.max(1, Number(partecipanti) || 1)),
       });
       onDone();
     } catch (e) {
@@ -495,13 +495,21 @@ function Partecipa({ programme, done, onDone }: { programme: Programme; done: bo
   };
   return (
     <div className="form">
-      <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} required /></label>
-      <label>Cognome<input value={cognome} onChange={(e) => setCognome(e.target.value)} required /></label>
-      <label>Numero partecipanti<input type="number" min={1} value={partecipanti}
-        onChange={(e) => setPartecipanti(Number(e.target.value))} /></label>
+      <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Es. Mario" autoComplete="given-name" required /></label>
+      <label>Cognome<input value={cognome} onChange={(e) => setCognome(e.target.value)} placeholder="Es. Rossi" autoComplete="family-name" required /></label>
+      <div className="people-field"><span>Numero partecipanti</span>
+        <div className="people-selector">
+          <button type="button" aria-label="Una persona in meno"
+            onClick={() => setPartecipanti((c) => String(Math.max(1, (Number(c) || 1) - 1)))}><Minus size={20} aria-hidden /></button>
+          <input aria-label="Numero partecipanti" value={partecipanti} inputMode="numeric"
+            onChange={(e) => setPartecipanti(e.target.value)} />
+          <button type="button" aria-label="Una persona in più"
+            onClick={() => setPartecipanti((c) => String(Math.min(50, (Number(c) || 0) + 1)))}><Plus size={20} aria-hidden /></button>
+        </div>
+      </div>
       {msg && <p className="error">{msg}</p>}
       <button className="primary" disabled={busy} onClick={() => void submit()}>
-        {busy ? 'Invio…' : 'Conferma partecipazione'}
+        {busy ? 'Registro…' : 'Conferma partecipazione'}
       </button>
     </div>
   );
