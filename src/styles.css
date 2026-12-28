@@ -418,3 +418,24 @@ button:disabled{opacity:.6}
 .people-selector input{width:7rem;max-width:7rem;text-align:center;font-size:1.125rem;font-weight:600;font-variant-numeric:tabular-nums}
 
 .cal-day.selected{outline:2px solid var(--accent);outline-offset:-2px;border-radius:.75rem;background:var(--straordinario-bg)}
+
+/* Elenco iscritti identico Muse */
+.iscritti-page{display:flex;flex-direction:column;gap:1.5rem}
+.iscritti-group{display:flex;flex-direction:column;gap:.875rem}
+.iscritti-date{color:var(--dim);font-weight:600}
+.iscritti-group h3{font-family:Georgia,"Times New Roman",serif;font-size:2.25rem;line-height:1.15;font-weight:700}
+.iscritti-programme{font-size:1.125rem;font-weight:700}
+.iscritti-cancelled{color:var(--dim)}
+.iscritti-total{display:flex;flex-direction:column;gap:.25rem;padding:1.125rem 1rem}
+.iscritti-total strong{font-size:1.375rem}.iscritti-total span{color:var(--dim)}
+.iscritti-add{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%}
+.iscritti-cards{margin-top:0}
+.iscritto-card{display:flex;flex-direction:column;gap:.875rem;padding:1.125rem 1rem}
+.iscritto-row{display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap}
+.iscritto-row>strong{font-size:1.125rem}
+.iscritto-count{display:flex;align-items:center;gap:.75rem}
+.iscritto-count button{width:48px;height:48px;border-radius:999px;border:1px solid var(--border);background:transparent;color:var(--text);display:flex;align-items:center;justify-content:center}
+.iscritto-count button:disabled{opacity:.35}
+.iscritto-delete,.iscritti-refresh{align-self:flex-start;display:inline-flex;align-items:center;gap:.5rem;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:999px;padding:.625rem 1rem;font-weight:600}
+.iscritti-archive-title{font-family:Georgia,"Times New Roman",serif;font-size:2rem}
+.iscritti-form{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem}
