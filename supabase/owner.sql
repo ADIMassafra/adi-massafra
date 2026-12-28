@@ -38,3 +38,16 @@ create policy "admin_users: solo proprietario cancella"
     lower(auth.jwt()->>'email') = 'ezio91282@gmail.com'
     and lower(email) <> 'ezio91282@gmail.com'
   );
+
+-- Ogni collaboratore deve poter vedere la propria riga (per essere
+-- riconosciuto admin e poter inserire contenuti); l'elenco completo
+-- resta solo del proprietario.
+drop policy if exists "admin_users: ognuno vede la propria" on public.admin_users;
+create policy "admin_users: ognuno vede la propria"
+  on public.admin_users
+  for select
+  to authenticated
+  using (lower(email) = lower(auth.jwt()->>'email'));
+grant select, insert, delete on public.admin_users to authenticated;
+grant select, insert, update, delete on public.contenuti_extra to authenticated;
+grant select, insert, update, delete on public.iscrizioni to authenticated;

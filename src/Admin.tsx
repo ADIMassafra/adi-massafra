@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
@@ -105,6 +105,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [collabError, setCollabError] = useState('');
   const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'>('menu');
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
+  const editorRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (editing) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [Boolean(editing), section.id]);
 
   const refreshAuth = useCallback(async () => {
     if (!supabase) return;
@@ -377,26 +379,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         ))}
       </div>
       <button className="primary admin-add" onClick={() => setEditing({})}>Aggiungi</button>
-      <div className="cards">
-        {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item) => (
-          <div key={String(item.codice)} className="card">
-            <div className="card-row"><strong>{section.title(item)}</strong></div>
-            <div className="contact-actions">
-              <button onClick={() => setEditing({ ...item })}>Modifica</button>
-              <button onClick={async () => {
-                if (confirm('Eliminare questa voce da questa app?')) {
-                  await saveOverride(section.id, String(item.codice), {}, true);
-                  onSaved();
-                }
-              }}>Elimina</button>
-            </div>
-          </div>
-        ))}
-      </div>
-      {section.id === 'cantici' && <p><small>Mostrati i primi 30: per gli altri usa l’app Muse o il foglio Google.</small></p>}
-
       {editing && (
-        <div className="form editor">
+        <div className="form editor" ref={editorRef}>
           <h3>{editing.codice ? 'Modifica' : 'Aggiungi'} — {section.label}</h3>
           {section.fields.map((f) => (
             <label key={f.name}>{f.label}
@@ -450,7 +434,28 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <button onClick={() => setEditing(null)}>Annulla</button>
           </div>
         </div>
-      )}</section>}
+      )}
+      {!editing && <>
+      <div className="cards">
+        {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item) => (
+          <div key={String(item.codice)} className="card">
+            <div className="card-row"><strong>{section.title(item)}</strong></div>
+            <div className="contact-actions">
+              <button onClick={() => setEditing({ ...item })}>Modifica</button>
+              <button onClick={async () => {
+                if (confirm('Eliminare questa voce da questa app?')) {
+                  await saveOverride(section.id, String(item.codice), {}, true);
+                  onSaved();
+                }
+              }}>Elimina</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {section.id === 'cantici' && <p><small>Mostrati i primi 30: per gli altri usa l’app Muse o il foglio Google.</small></p>}
+      </>}
+
+</section>}
     </main>
   );
 }
