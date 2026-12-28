@@ -115,67 +115,38 @@ create policy "admin_users: ognuno vede se stesso"
   to authenticated
   using (email = auth.jwt()->>'email');
 
--- Solo chi è già admin può vedere l'intero elenco degli admin.
+-- L'elenco completo degli admin lo vede solo il proprietario.
 drop policy if exists "admin_users: gli admin vedono tutto" on public.admin_users;
-create policy "admin_users: gli admin vedono tutto"
+drop policy if exists "admin_users: solo proprietario vede tutto" on public.admin_users;
+create policy "admin_users: solo proprietario vede tutto"
   on public.admin_users
   for select
   to authenticated
-  using (
-    exists (
-      select 1
-      from public.admin_users as a
-      where a.email = auth.jwt()->>'email'
-    )
-  );
+  using (lower(auth.jwt()->>'email') = 'ezio91282@gmail.com');
 
--- Solo chi è già admin può aggiungere, modificare o togliere admin.
--- (Il primo admin va aggiunto da SQL Editor, come spiegato nel README:
---  da lì si opera fuori dalle policy.)
+-- Solo il proprietario può autorizzare un collaboratore.
 drop policy if exists "admin_users: gli admin inseriscono" on public.admin_users;
-create policy "admin_users: gli admin inseriscono"
+drop policy if exists "admin_users: solo proprietario inserisce" on public.admin_users;
+create policy "admin_users: solo proprietario inserisce"
   on public.admin_users
   for insert
   to authenticated
-  with check (
-    exists (
-      select 1
-      from public.admin_users as a
-      where a.email = auth.jwt()->>'email'
-    )
-  );
+  with check (lower(auth.jwt()->>'email') = 'ezio91282@gmail.com');
 
+-- Nessuna modifica diretta delle email admin dall'app.
 drop policy if exists "admin_users: gli admin modificano" on public.admin_users;
-create policy "admin_users: gli admin modificano"
-  on public.admin_users
-  for update
-  to authenticated
-  using (
-    exists (
-      select 1
-      from public.admin_users as a
-      where a.email = auth.jwt()->>'email'
-    )
-  )
-  with check (
-    exists (
-      select 1
-      from public.admin_users as a
-      where a.email = auth.jwt()->>'email'
-    )
-  );
+drop policy if exists "admin_users: solo proprietario modifica" on public.admin_users;
 
+-- Solo il proprietario può revocare, e mai se stesso.
 drop policy if exists "admin_users: gli admin cancellano" on public.admin_users;
-create policy "admin_users: gli admin cancellano"
+drop policy if exists "admin_users: solo proprietario cancella" on public.admin_users;
+create policy "admin_users: solo proprietario cancella"
   on public.admin_users
   for delete
   to authenticated
   using (
-    exists (
-      select 1
-      from public.admin_users as a
-      where a.email = auth.jwt()->>'email'
-    )
+    lower(auth.jwt()->>'email') = 'ezio91282@gmail.com'
+    and lower(email) <> 'ezio91282@gmail.com'
   );
 
 -- =====================================================================

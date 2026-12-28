@@ -3,6 +3,8 @@ import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { saveOverride, supabase, supabaseConfigured } from './lib/supabase';
 
+const OWNER_EMAIL = 'ezio91282@gmail.com';
+
 type Field = { name: string; label: string; type?: 'text' | 'date' | 'time' | 'textarea' | 'checkbox' | 'select' | 'icone'; options?: string[] };
 const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<string, unknown>) => string }[] = [
   {
@@ -96,6 +98,11 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [pwError, setPwError] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
   const [recovery, setRecovery] = useState(() => window.location.hash.includes('type=recovery'));
+  const [collaboratori, setCollaboratori] = useState<string[]>([]);
+  const [nuovaEmail, setNuovaEmail] = useState('');
+  const [collabMsg, setCollabMsg] = useState('');
+  const [collabError, setCollabError] = useState('');
+  const isOwner = user?.toLowerCase() === OWNER_EMAIL;
 
   const refreshAuth = useCallback(async () => {
     if (!supabase) return;
@@ -157,6 +164,14 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }, [isAdmin]);
   useEffect(() => { void loadIscrizioni(); }, [loadIscrizioni]);
 
+  const loadCollaboratori = useCallback(async () => {
+    if (!supabase || !isOwner) return;
+    const { data, error } = await supabase.from('admin_users').select('email').order('email');
+    if (error) { setCollabError('Elenco collaboratori non caricato: riprova.'); return; }
+    setCollaboratori((data ?? []).map((r: { email: string }) => r.email));
+  }, [isOwner]);
+  useEffect(() => { void loadCollaboratori(); }, [loadCollaboratori]);
+
   if (!supabaseConfigured) {
     return (
       <main className="section">
@@ -197,6 +212,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               ? 'Invio non riuscito: riprova tra poco.'
               : 'Ti abbiamo inviato un’email con il link per impostare una nuova password: controlla anche la posta indesiderata.');
           }}>Password dimenticata?</button>
+          <button className="toggle" onClick={async () => {
+            if (!email.trim() || password.length < 6) {
+              setMsg('Per il primo accesso scrivi email e una password di almeno 6 caratteri, poi tocca di nuovo.'); return;
+            }
+            const { data, error } = await supabase!.auth.signUp({ email: email.trim(), password });
+            if (error) setMsg('Creazione account non riuscita: forse questa email ha già un account, prova ad accedere.');
+            else if (!data.session) setMsg('Account creato: controlla la tua email e conferma, poi accedi.');
+            else { setMsg(''); void refreshAuth(); }
+          }}>Primo accesso: crea il tuo account</button>
+          <p><small>Il primo accesso funziona solo se Ezio ha già autorizzato la tua email.</small></p>
         </div>
       </main>
     );
@@ -240,6 +265,51 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       <h3>Cambia password</h3>
       <p><small>Qui cambi la password del tuo account collaboratore ({user}).</small></p>
       {passwordForm}
+
+      {isOwner && (
+        <>
+          <h3>Collaboratori autorizzati</h3>
+          <p><small>Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori.
+            Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email
+            e sceglie la sua password.</small></p>
+          <div className="form">
+            <label>Email del collaboratore
+              <input type="email" value={nuovaEmail} onChange={(e) => setNuovaEmail(e.target.value)}
+                placeholder="nome@esempio.it" /></label>
+            {collabError && <p className="error">{collabError}</p>}
+            {collabMsg && <p className="success">{collabMsg}</p>}
+            <button className="primary" onClick={async () => {
+              const em = nuovaEmail.trim().toLowerCase();
+              setCollabMsg(''); setCollabError('');
+              if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { setCollabError('Scrivi un’email valida.'); return; }
+              if (collaboratori.some((c) => c.toLowerCase() === em)) { setCollabError('Questa email è già autorizzata.'); return; }
+              const { error } = await supabase!.from('admin_users').insert({ email: em });
+              if (error) { setCollabError('Autorizzazione non riuscita: riprova.'); return; }
+              setNuovaEmail(''); setCollabMsg(`${em} è ora autorizzato come collaboratore.`);
+              void loadCollaboratori();
+            }}>Autorizza collaboratore</button>
+          </div>
+          {collaboratori.map((em) => (
+            <div key={em} className="card">
+              <strong>{em}</strong>
+              {em.toLowerCase() === OWNER_EMAIL
+                ? <span> — proprietario</span>
+                : (
+                  <div className="contact-actions">
+                    <button onClick={async () => {
+                      if (!confirm(`Revocare l’autorizzazione a ${em}? Non potrà più entrare come collaboratore.`)) return;
+                      setCollabMsg(''); setCollabError('');
+                      const { error } = await supabase!.from('admin_users').delete().eq('email', em);
+                      if (error) { setCollabError('Revoca non riuscita: riprova.'); return; }
+                      setCollabMsg(`Autorizzazione revocata a ${em}.`);
+                      void loadCollaboratori();
+                    }}>Revoca</button>
+                  </div>
+                )}
+            </div>
+          ))}
+        </>
+      )}
 
       <h3>Elenco iscritti</h3>
       {iscrizioni.length === 0 && <p className="empty">Nessuna iscrizione.</p>}

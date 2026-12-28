@@ -142,6 +142,8 @@ Per aggiungere un collaboratore, ripeti i punti 3.1 e 3.2 con la sua email. Per 
 delete from public.admin_users where email = 'email-da-togliere@esempio.it';
 ```
 
+**Sezione proprietario (solo Ezio):** nell'app esterna, in **Impostazioni**, solo l'email proprietaria vede **Collaboratori autorizzati**: elenco, autorizzazione di una nuova email e revoca con conferma (il proprietario non può revocare se stesso). Per rendere la regola valida anche nel database, esegui **una volta** in Supabase → SQL Editor il file `supabase/owner.sql`: da quel momento solo il proprietario può aggiungere/togliere collaboratori, anche fuori dall'app. Il collaboratore autorizzato poi tocca **Accesso collaboratori → Primo accesso: crea il tuo account**, scrive la sua email e sceglie la sua password (se Supabase chiede la conferma via email, la conferma e poi accede).
+
 **Cambiare / recuperare la password:** ogni collaboratore collegato trova in **Impostazioni → Cambia password** la sezione per cambiare la propria password (nuova password + ripetizione). Se l'ha dimenticata, nella schermata di accesso tocca **Password dimenticata?** dopo aver scritto la sua email: riceve un'email con un link che apre l'app per impostare la nuova password. Perché il link torni all'app, in Supabase vai in **Authentication → URL Configuration** e aggiungi tra i **Redirect URLs**: `https://adi-massafra.vercel.app/**`
 
 > Consiglio: in **Authentication → Sign In / Providers** (o **Providers → Email**) puoi disattivare la registrazione libera (**Allow new users to sign up**), così nessuno può crearsi un account da solo. Gli admin li crei tu a mano come sopra.
