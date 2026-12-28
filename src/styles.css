@@ -25,6 +25,7 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .app { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem .5rem; min-height: 100dvh; }
 @media (min-width: 640px) { .app { padding-left: 1.25rem; padding-right: 1.25rem; } }
 .loading, .empty { color: var(--dim); text-align: center; padding: 24px 0; }
+.success { background: #e6f4ea; color: #14532d; border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
 .error { background: #fdecea; color: #8b1a1a; border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
 .banner { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; z-index: 50;
   background: var(--text); color: var(--bg); padding: 12px 18px; border-radius: 999px; max-width: 92vw; text-align: center; }

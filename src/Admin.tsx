@@ -90,6 +90,12 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [section, setSection] = useState(SECTIONS[0]);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [iscrizioni, setIscrizioni] = useState<Iscrizione[]>([]);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [pwMsg, setPwMsg] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [pwBusy, setPwBusy] = useState(false);
+  const [recovery, setRecovery] = useState(() => window.location.hash.includes('type=recovery'));
 
   const refreshAuth = useCallback(async () => {
     if (!supabase) return;
@@ -101,6 +107,48 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     } else setIsAdmin(false);
   }, []);
   useEffect(() => { void refreshAuth(); }, [refreshAuth]);
+  useEffect(() => {
+    if (!supabase) return;
+    const { data: sub } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovery(true);
+      void refreshAuth();
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [refreshAuth]);
+
+  const changePassword = async () => {
+    setPwMsg(''); setPwError('');
+    if (newPassword.length < 6) { setPwError('La nuova password deve avere almeno 6 caratteri.'); return; }
+    if (newPassword !== confirmPassword) { setPwError('Le due password non coincidono: ricontrollale.'); return; }
+    setPwBusy(true);
+    const { error } = await supabase!.auth.updateUser({ password: newPassword });
+    setPwBusy(false);
+    if (error) {
+      setPwError(error.message.toLowerCase().includes('different')
+        ? 'La nuova password deve essere diversa da quella attuale.'
+        : 'Cambio password non riuscito: riprova tra poco.');
+      return;
+    }
+    setNewPassword(''); setConfirmPassword(''); setRecovery(false);
+    if (window.location.hash) history.replaceState(null, '', window.location.pathname + window.location.search);
+    setPwMsg('Password cambiata: dalla prossima volta entra con la nuova password.');
+    void refreshAuth();
+  };
+
+  const passwordForm = (
+    <div className="form">
+      <label>Nuova password
+        <input type="password" autoComplete="new-password" value={newPassword}
+          onChange={(e) => setNewPassword(e.target.value)} /></label>
+      <label>Ripeti la nuova password
+        <input type="password" autoComplete="new-password" value={confirmPassword}
+          onChange={(e) => setConfirmPassword(e.target.value)} /></label>
+      {pwError && <p className="error">{pwError}</p>}
+      {pwMsg && <p className="success">{pwMsg}</p>}
+      <button className="primary" disabled={pwBusy} onClick={() => void changePassword()}>
+        {pwBusy ? 'Attendi…' : 'Cambia password'}</button>
+    </div>
+  );
 
   const loadIscrizioni = useCallback(async () => {
     if (!supabase || !isAdmin) return;
@@ -118,6 +166,15 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       </main>
     );
   }
+  if (recovery && user) {
+    return (
+      <main className="section">
+        <h2>Imposta la nuova password</h2>
+        <p>Hai aperto il link di recupero per {user}: scegli la nuova password.</p>
+        {passwordForm}
+      </main>
+    );
+  }
   if (!user) {
     return (
       <main className="section">
@@ -131,6 +188,15 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             if (error) setMsg('Accesso non riuscito: controlla email e password.');
             else { setMsg(''); void refreshAuth(); }
           }}>Accedi</button>
+          <button className="toggle" onClick={async () => {
+            if (!email.trim()) { setMsg('Scrivi prima la tua email, poi tocca “Password dimenticata?”.'); return; }
+            const { error } = await supabase!.auth.resetPasswordForEmail(email.trim(), {
+              redirectTo: `${window.location.origin}/?sezione=admin`,
+            });
+            setMsg(error
+              ? 'Invio non riuscito: riprova tra poco.'
+              : 'Ti abbiamo inviato un’email con il link per impostare una nuova password: controlla anche la posta indesiderata.');
+          }}>Password dimenticata?</button>
         </div>
       </main>
     );
@@ -141,6 +207,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         <h2>Impostazioni</h2>
         <p className="empty">Sei collegato come {user}, ma questa email non è tra gli amministratori.
           Aggiungila nella tabella admin_users di Supabase (vedi README).</p>
+        <h3>Cambia password</h3>
+        {passwordForm}
         <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </main>
     );
@@ -168,6 +236,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         i contenuti del foglio Google restano sincronizzati con l’app Muse.</small></p>
       <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       {msg && <div className="banner">{msg}</div>}
+
+      <h3>Cambia password</h3>
+      <p><small>Qui cambi la password del tuo account collaboratore ({user}).</small></p>
+      {passwordForm}
 
       <h3>Elenco iscritti</h3>
       {iscrizioni.length === 0 && <p className="empty">Nessuna iscrizione.</p>}
