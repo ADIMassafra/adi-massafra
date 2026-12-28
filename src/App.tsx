@@ -6,8 +6,8 @@ import {
 import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emptyContents, iconEmoji, iconName } from './lib/types';
 import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
-import { registerParticipation, supabase } from './lib/supabase';
-import Admin from './Admin';
+import { registerParticipation, saveOverride, supabase } from './lib/supabase';
+import Admin, { AdminActions, ContentEditor } from './Admin';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw } from 'lucide-react';
 
@@ -148,18 +148,19 @@ export default function App() {
           isAdmin={showAdmin} />
       )}
       {view === 'programmi' && (
-        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} />
+        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
       )}
       {view === 'comunicazioni' && (
-        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeader} />
+        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
       )}
-      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeader} />}
+      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
       {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} onHeader={setHeader} />}
-      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeader} />}
-      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeader} />}
+      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
+      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
       {view === 'social' && (
         <SocialSection items={contents.social} immagine={contents.immagineSocial}
-          immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark} />
+          immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark}
+          isAdmin={showAdmin} onSaved={() => void load()} />
       )}
       {view === 'admin' && <Admin contents={contents} onSaved={() => void load()} />}
 
@@ -305,10 +306,18 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
   );
 }
 
-function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+type AdminProps = { isAdmin: boolean; onSaved: () => void };
+function EditorView({ sectionId, initial, onDone, onCancel }: {
+  sectionId: string; initial: Record<string, unknown>; onDone: () => void; onCancel: () => void;
+}) {
+  return <main className="section"><ContentEditor sectionId={sectionId} initial={initial} onDone={onDone} onCancel={onCancel} /></main>;
+}
+
+function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Programme[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; today: string;
-}) {
+} & AdminProps) {
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [month, setMonth] = useState(today.slice(0, 7));
   const [mode, setMode] = useState<'settimana' | 'mese'>('settimana');
   const [detail, setDetail] = useState<Programme | null>(null);
@@ -317,7 +326,7 @@ function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>v
     try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
   });
   const unread = items.filter((p) => isNew(p.codice, p.aggiornato));
-  useEffect(()=>{ onHeader(detail ? () => setDetail(null) : null); },[detail,onHeader]);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : detail ? () => setDetail(null) : null); },[editing,detail,onHeader]);
 
   const weekEnd = useMemo(() => {
     const d = new Date(`${today}T12:00:00`);
@@ -347,6 +356,8 @@ function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>v
     setTimeout(() => document.getElementById(`prog-${p.codice}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
   };
 
+  if (editing) return <EditorView sectionId="programmi" initial={editing}
+    onDone={() => { setEditing(null); setDetail(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (detail) {
     return (
       <main className="section">
@@ -361,6 +372,8 @@ function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>v
             <p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(detail.luogo)}`} target="_blank" rel="noreferrer">📍 {detail.luogo}</a></p>
           )}
           {detail.nota && <p className="note">{detail.nota}</p>}
+          {isAdmin && <AdminActions sectionId="programmi" item={detail as unknown as Record<string, unknown>}
+            onEdit={() => setEditing({ ...detail })} onSaved={() => { setDetail(null); onSaved(); }} />}
           {detail.iscrizione && (
             <Partecipa programme={detail} done={registered.includes(detail.codice)}
               onDone={() => {
@@ -404,9 +417,13 @@ function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>v
           })}
         </div>
       </div>
-      <button className="toggle" onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
-        {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
-      </button>
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ data: today, ora: '18:30' })}>+ Aggiungi programma</button>}
+      <div className="list-head">
+        <h2>Programmi in arrivo</h2>
+        <button className="toggle" onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
+          {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
+        </button>
+      </div>
       <div className="cards">
         {list.map((p) => (
           <article key={p.codice} id={`prog-${p.codice}`}
@@ -425,6 +442,8 @@ function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>v
             </div>
             <small>{fmtDate(p.data)}</small>
             {p.luogo && <div><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.luogo)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>📍 {p.luogo}</a></div>}
+            {isAdmin && <AdminActions sectionId="programmi" item={p as unknown as Record<string, unknown>}
+              onEdit={() => setEditing({ ...p })} onSaved={onSaved} />}
           </article>
         ))}
         {list.length === 0 && <p className="empty">Nessun programma in questo periodo.</p>}
@@ -469,12 +488,15 @@ function Partecipa({ programme, done, onDone }: { programme: Programme; done: bo
   );
 }
 
-function Comunicazioni({ items, isNew, mark, showDate, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+function Comunicazioni({ items, isNew, mark, showDate, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Notice[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; showDate: boolean;
-}) {
+} & AdminProps) {
   const [detail, setDetail] = useState<Notice | null>(null);
-  useEffect(()=>{ onHeader(detail ? () => setDetail(null) : null); },[detail,onHeader]);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : detail ? () => setDetail(null) : null); },[editing,detail,onHeader]);
+  if (editing) return <EditorView sectionId="comunicazioni" initial={editing}
+    onDone={() => { setEditing(null); setDetail(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (detail) {
     return (
       <main className="section">
@@ -483,12 +505,15 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader }: { onHeader:(f
           {showDate && detail.data && <small>{fmtDate(detail.data)}</small>}
           <h2>{detail.titolo}</h2>
           <p className="note">{detail.testo}</p>
+          {isAdmin && <AdminActions sectionId="comunicazioni" item={detail as unknown as Record<string, unknown>}
+            onEdit={() => setEditing({ ...detail })} onSaved={() => { setDetail(null); onSaved(); }} />}
         </article>
       </main>
     );
   }
   return (
     <main className="section">
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ data: todayRome() })}>+ Aggiungi comunicazione</button>}
       <div className="cards">
         {items.map((n) => (
           <article key={n.codice} className={`card ${n.importante ? 'pinned' : ''}`}
@@ -496,6 +521,8 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader }: { onHeader:(f
             {n.importante && <span className="pin">📌</span>}
             {showDate && n.data && <small>{fmtDate(n.data)}</small>}
             <div className="card-row"><strong>{n.titolo}</strong>{isNew(n.codice, n.aggiornato) && <Pill />}</div>
+            {isAdmin && <AdminActions sectionId="comunicazioni" item={n as unknown as Record<string, unknown>}
+              onEdit={() => setEditing({ ...n })} onSaved={onSaved} />}
           </article>
         ))}
         {items.length === 0 && <p className="empty">Nessuna comunicazione.</p>}
@@ -504,15 +531,17 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader }: { onHeader:(f
   );
 }
 
-function Ebooks({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Ebook[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
-}) {
+} & AdminProps) {
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [open, setOpen] = useState<Ebook | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
   const boxRef = useRef<HTMLDivElement>(null);
-  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   const totalPages = 30;
+  if (editing) return <EditorView sectionId="ebook" initial={editing} onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
     return (
@@ -545,12 +574,20 @@ function Ebooks({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)
   }
   return (
     <main className="section">
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi ebook</button>}
       <div className="cards">
         {items.map((e) => (
           <article key={e.codice} className="card ebook-card"
             onClick={() => { mark(e.codice, e.aggiornato); setPage(1); setZoom(1); setOpen(e); }}>
             {/etica/i.test(e.titolo) && <img src="/ebook/etica-biblica/pagina-03.jpg" alt="" />}
             <div className="card-row"><strong>{e.titolo}</strong>{isNew(e.codice, e.aggiornato) && <Pill />}</div>
+            {isAdmin && (
+              <div className="contact-actions admin-actions" onClick={(ev) => ev.stopPropagation()}>
+                <button onClick={() => setEditing({ ...e })}>Modifica</button>
+                <button onClick={async () => { await saveOverride('ebook', e.codice, { titolo: e.titolo, link: e.link }); onSaved(); }}>Segnala aggiornamento</button>
+                <button onClick={async () => { if (confirm('Eliminare questa voce da questa app?')) { await saveOverride('ebook', e.codice, {}, true); onSaved(); } }}>Elimina</button>
+              </div>
+            )}
           </article>
         ))}
         {items.length === 0 && <p className="empty">Nessun ebook.</p>}
@@ -650,19 +687,25 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   const [mode, setMode] = useState<'testo' | 'musicisti'>('testo');
   const [semis, setSemis] = useState(0);
   const [musicistiUnlocked, setMusicistiUnlocked] = useState(musicistiRemembered);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const canSeeMusicisti = isAdmin || musicistiUnlocked;
-  useEffect(()=>{ onHeader(open ? () => setOpen(null) : (folder||query) ? () => { setFolder(null); setQuery(''); } : null); },[open,folder,query,onHeader]);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : (folder||query) ? () => { setFolder(null); setQuery(''); } : null); },[editing,open,folder,query,onHeader]);
   const folders = useMemo(() => [...new Set(items.map((h) => h.cartella || 'Inni di Lode'))], [items]);
   const searching = query.trim().length > 0;
-  const list = items.filter((h) => searching
+  const realItems = items.filter((h) => h.numero > 0 && h.titolo);
+  const list = realItems.filter((h) => searching
     ? `${h.numero} ${h.titolo}`.toLowerCase().includes(query.toLowerCase())
     : h.cartella === folder);
 
+  if (editing) return <EditorView sectionId="cantici" initial={editing}
+    onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const key = open.tonalita ? transposeChord(open.tonalita, open.trasposizione + semis) : '';
     return (
       <main className="section">
         <h2>{open.numero}. {open.titolo}</h2>
+        {isAdmin && <AdminActions sectionId="cantici" item={open as unknown as Record<string, unknown>}
+          onEdit={() => setEditing({ ...open })} onSaved={() => { setOpen(null); onSaved(); }} />}
         <div className="switch">
           <button className={mode === 'testo' ? 'active' : ''} onClick={() => setMode('testo')}>Testo</button>
           <button className={mode === 'musicisti' ? 'active' : ''} onClick={() => setMode('musicisti')}>Musicisti</button>
@@ -691,7 +734,10 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
             </div>
           </>
         ) : (
-          <p className="empty">Accordi non ancora inseriti.</p>
+          <>
+            <p className="empty">Accordi non ancora inseriti.</p>
+            {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ ...open })}>Inserisci accordi</button>}
+          </>
         )}
       </main>
     );
@@ -701,13 +747,26 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
     return (
       <main className="section">
           <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        {isAdmin && <button className="primary add-btn" onClick={async () => {
+          const nome = prompt('Nome della nuova cartella'); if (!nome?.trim()) return;
+          await saveOverride('cantici', `cartella-${Date.now().toString(36)}`, { numero: 0, titolo: '', cartella: nome.trim(), testo: '' });
+          onSaved();
+        }}>+ Aggiungi cartella</button>}
         <div className="cards">
           {folders.map((f) => {
-            const inFolder = items.filter((h) => h.cartella === f);
+            const inFolder = realItems.filter((h) => h.cartella === f);
             const n = inFolder.filter((h) => isNew(h.codice, h.aggiornato)).length;
             return (
               <article key={f} className="card" onClick={() => setFolder(f)}>
                 <div className="card-row"><strong>📁 {f}</strong><span>{inFolder.length} cantici</span><Badge n={n} /></div>
+                {isAdmin && inFolder.length === 0 && (
+                  <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
+                    <button onClick={async () => {
+                      const ph = items.find((h) => h.cartella === f && h.numero === 0);
+                      if (ph && confirm('Eliminare questa cartella vuota?')) { await saveOverride('cantici', ph.codice, {}, true); onSaved(); }
+                    }}>Elimina cartella</button>
+                  </div>
+                )}
               </article>
             );
           })}
@@ -718,6 +777,7 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   return (
     <main className="section">
       <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
+      {isAdmin && folder && <button className="primary add-btn" onClick={() => setEditing({ cartella: folder })}>+ Aggiungi cantico</button>}
       <div className="cards">
         {list.map((h) => (
           <article key={h.codice} className="card" onClick={() => { mark(h.codice, h.aggiornato); setMode('testo'); setSemis(0); setOpen(h); }}>
@@ -726,6 +786,8 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
               {canSeeMusicisti && h.tonalita && <span className="key-chip">{transposeChord(h.tonalita, h.trasposizione)}</span>}
               {isNew(h.codice, h.aggiornato) && <Pill />}
             </div>
+            {isAdmin && <AdminActions sectionId="cantici" item={h as unknown as Record<string, unknown>}
+              onEdit={() => setEditing({ ...h })} onSaved={onSaved} />}
           </article>
         ))}
         {list.length === 0 && <p className="empty">Nessun cantico trovato.</p>}
@@ -736,11 +798,14 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
 
 const youtubeId = (link: string) => link.match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
 
-function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
-}) {
+} & AdminProps) {
   const [open, setOpen] = useState<Diretta | null>(null);
-  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
+  if (editing) return <EditorView sectionId="dirette" initial={editing}
+    onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   const [banner, setBanner] = useState('');
   const cover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
     || items.find((d) => d.copertina)?.copertina || '';
@@ -781,6 +846,8 @@ function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null
               allow="accelerometer; autoplay; encrypted-media; picture-in-picture" />
           : <p className="empty">Link non ancora inserito.</p>}
         <div className="diretta-foot"><span>Tocca per guardare</span>{shareBtn(open)}</div>
+        {isAdmin && <AdminActions sectionId="dirette" item={open as unknown as Record<string, unknown>}
+          onEdit={() => setEditing({ ...open })} onSaved={() => { setOpen(null); onSaved(); }} />}
         {banner && <div className="banner">{banner}</div>}
       </main>
     );
@@ -789,6 +856,11 @@ function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null
     <main className="section">
       <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
       {cover && <img className="dirette-cover" src={cover} alt="" />}
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>}
+      {isAdmin && <button className="toggle" onClick={async () => {
+        const url = prompt('Indirizzo immagine di copertina', cover); if (url === null) return;
+        await saveOverride('dirette', 'copertina-dirette', { etichetta: '', link: '', copertina: url.trim() }); onSaved();
+      }}>Modifica copertina</button>}
       <div className="cards dirette-cards">
         {entries.map((d) => (
           <article key={d.codice} className="card diretta-card" onClick={() => { mark(d.codice, d.aggiornato); setOpen(d); }}>
@@ -796,6 +868,8 @@ function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null
             <div className="diretta-body">
               <div className="card-row"><strong className="diretta-title">{d.etichetta}</strong>{d.link && isNew(d.codice, d.aggiornato) && <Pill />}</div>
               <div className="diretta-foot"><span>{d.link ? 'Tocca per guardare' : 'Link non ancora inserito'}</span>{shareBtn(d)}</div>
+              {isAdmin && <AdminActions sectionId="dirette" item={d as unknown as Record<string, unknown>}
+                onEdit={() => setEditing({ ...d })} onSaved={onSaved} />}
             </div>
           </article>
         ))}
@@ -805,11 +879,14 @@ function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null
   );
 }
 
-function Contatti({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Contact[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
-}) {
+} & AdminProps) {
   const [open, setOpen] = useState<Contact | null>(null);
-  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
+  if (editing) return <EditorView sectionId="contatti" initial={editing}
+    onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const rows: [string, string][] = [
       ['Ruolo', open.ruolo], ['Telefono', open.telefono], ['Cellulare', open.cellulare],
@@ -832,12 +909,15 @@ function Contatti({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|nul
             )}
             {open.email && <a className="action-btn" href={`mailto:${open.email}`}>✉️ Scrivi email</a>}
           </div>
+          {isAdmin && <AdminActions sectionId="contatti" item={open as unknown as Record<string, unknown>}
+            onEdit={() => setEditing({ ...open })} onSaved={() => { setOpen(null); onSaved(); }} />}
         </article>
       </main>
     );
   }
   return (
     <main className="section">
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi contatto</button>}
       <div className="cards">
         {items.map((c) => (
           <article key={c.codice} className="card" onClick={() => { mark(c.codice, c.aggiornato); setOpen(c); }}>
@@ -846,6 +926,8 @@ function Contatti({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|nul
               {c.ruolo && <span>{c.ruolo}</span>}
               {isNew(c.codice, c.aggiornato) && <Pill />}
             </div>
+            {isAdmin && <AdminActions sectionId="contatti" item={c as unknown as Record<string, unknown>}
+              onEdit={() => setEditing({ ...c })} onSaved={onSaved} />}
           </article>
         ))}
         {items.length === 0 && <p className="empty">Nessun contatto.</p>}
@@ -860,11 +942,14 @@ const SOCIAL_ICONS: Record<string, { path: string; hex: string }> = {
   messenger: siMessenger, spotify: siSpotify,
 };
 
-function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
+function SocialSection({ items, immagine, immagineAgg, isNew, mark, isAdmin, onSaved }: {
   items: Social[]; immagine: string; immagineAgg: string;
   isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
-}) {
+} & AdminProps) {
   const [msg, setMsg] = useState('');
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  if (editing) return <EditorView sectionId="social" initial={editing}
+    onDone={() => { setEditing(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   const download = async () => {
     try {
       const res = await fetch(immagine);
@@ -887,11 +972,13 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
   };
   return (
     <main className="section">
+      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi social</button>}
       <div className="cards">
         {items.map((s) => {
           const icon = SOCIAL_ICONS[s.tipo] || SOCIAL_ICONS[s.nome.toLowerCase()];
           return (
-            <a key={s.codice} className="card social-card" href={s.link || '#'} target="_blank" rel="noreferrer"
+            <div key={s.codice} className="card social-card-wrap">
+            <a className="social-card" href={s.link || '#'} target="_blank" rel="noreferrer"
               onClick={() => mark(s.codice, s.aggiornato)}>
               {icon && (
                 <svg viewBox="0 0 24 24" width="28" height="28" fill={`#${icon.hex}`} aria-hidden>
@@ -902,6 +989,9 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
               {s.dettaglio && <span>{s.dettaglio}</span>}
               {isNew(s.codice, s.aggiornato) && <Pill />}
             </a>
+            {isAdmin && <AdminActions sectionId="social" item={s as unknown as Record<string, unknown>}
+              onEdit={() => setEditing({ ...s })} onSaved={onSaved} />}
+            </div>
           );
         })}
         {items.length === 0 && <p className="empty">Nessun social.</p>}
@@ -917,6 +1007,22 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
             </svg>
           </button>
           {isNew('immagine-social', immagineAgg) && <Pill />}
+        </div>
+      )}
+      {isAdmin && (
+        <div className="form">
+          <label>Immagine Social da scaricare (massimo 6 MB, qualità originale)
+            <input type="file" accept="image/*" onChange={async (e) => {
+              const file = e.target.files?.[0]; if (!file || !supabase) return;
+              if (file.size > 6 * 1024 * 1024) { setMsg('Immagine troppo grande: massimo 6 MB.'); return; }
+              const path = `immagine-${Date.now()}-${file.name}`;
+              const { error } = await supabase.storage.from('social').upload(path, file);
+              if (error) { setMsg('Caricamento non riuscito.'); return; }
+              const { data } = supabase.storage.from('social').getPublicUrl(path);
+              await saveOverride('immagine-social', 'immagine-social', { url: data.publicUrl });
+              onSaved();
+            }} /></label>
+          {immagine && <button onClick={async () => { await saveOverride('immagine-social', 'immagine-social', {}, true); onSaved(); }}>Rimuovi immagine</button>}
         </div>
       )}
       {msg && <div className="banner">{msg}</div>}

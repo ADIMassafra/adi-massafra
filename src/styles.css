@@ -289,3 +289,8 @@ p,h1,h2,h3{margin:0}
 /* Menù Impostazioni: stessi riquadri della home (.menu/.menu-btn), solo senza il margine superiore */
 .admin .menu{margin-top:0}
 .admin-back{align-self:flex-start;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:.45rem 1rem;font-weight:600}
+.add-btn{width:100%;margin-top:14px}
+.admin-actions{margin-top:10px}
+.list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
+.list-head h2{margin:0}
+.social-card-wrap{display:block}

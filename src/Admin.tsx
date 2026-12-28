@@ -459,3 +459,100 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     </main>
   );
 }
+
+// Editor inline usato dentro ogni sezione (come nell'app Muse):
+// Aggiungi/Modifica/Elimina senza passare da Impostazioni → Contenuti.
+export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
+  sectionId: string; initial: Record<string, unknown>;
+  onDone: () => void; onCancel: () => void;
+}) {
+  const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0];
+  const [editing, setEditing] = useState<Record<string, unknown>>({ ...initial });
+  const [msg, setMsg] = useState('');
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
+  const save = async () => {
+    try {
+      const codice = String(editing.codice || `${section.id}-${Date.now().toString(36)}`);
+      const { codice: _c, aggiornato: _a, predefinito: _p, ...dati } = editing;
+      if (section.id === 'cantici') dati.numero = Number(dati.numero) || 0;
+      if (section.id === 'social' && !dati.nome && dati.tipo) {
+        dati.nome = String(dati.tipo).charAt(0).toUpperCase() + String(dati.tipo).slice(1);
+      }
+      await saveOverride(section.id, codice, dati);
+      onDone();
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'Salvataggio non riuscito.'); }
+  };
+  return (
+    <div className="form editor" ref={ref}>
+      <h3>{editing.codice ? 'Modifica' : 'Aggiungi'} — {section.label}</h3>
+      {section.fields.map((f) => (
+        <label key={f.name}>{f.label}
+          {f.type === 'textarea' ? (
+            <textarea rows={5} value={String(editing[f.name] ?? '')}
+              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+          ) : f.type === 'checkbox' ? (
+            <input type="checkbox" checked={Boolean(editing[f.name])}
+              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.checked })} />
+          ) : f.type === 'select' ? (
+            <select value={String(editing[f.name] ?? '')}
+              onChange={(e) => {
+                const tipo = e.target.value;
+                const nome = tipo.charAt(0).toUpperCase() + tipo.slice(1);
+                setEditing({ ...editing, tipo, nome: editing.nome ? editing.nome : nome });
+              }}>
+              <option value="">— scegli —</option>
+              {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          ) : f.type === 'icone' ? (
+            <span className="icon-picker">
+              {ICONS.map((icon) => {
+                const chosen = Array.isArray(editing.icone) && (editing.icone as string[]).includes(icon.key);
+                return (
+                  <button key={icon.key} type="button" className={chosen ? 'chosen' : ''}
+                    onClick={() => {
+                      const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
+                      const next = chosen ? cur.filter((k) => k !== icon.key) : [...cur, icon.key];
+                      const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+                      const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+                      setEditing({ ...editing, icone: next,
+                        attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
+                    }}>{icon.emoji} {icon.nome}</button>
+                );
+              })}
+            </span>
+          ) : (
+            <input type={f.type ?? 'text'} value={String(editing[f.name] ?? '')}
+              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+          )}
+        </label>
+      ))}
+      {section.id === 'programmi' && Boolean(editing.luogo) && (
+        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
+          target="_blank" rel="noreferrer">Anteprima su Google Maps</a>
+      )}
+      {msg && <p className="error">{msg}</p>}
+      <div className="contact-actions">
+        <button className="primary" onClick={() => void save()}>Salva</button>
+        <button onClick={onCancel}>Annulla</button>
+      </div>
+    </div>
+  );
+}
+
+export function AdminActions({ sectionId, item, onEdit, onSaved }: {
+  sectionId: string; item: Record<string, unknown>;
+  onEdit: () => void; onSaved: () => void;
+}) {
+  return (
+    <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
+      <button onClick={onEdit}>Modifica</button>
+      <button onClick={async () => {
+        if (confirm('Eliminare questa voce da questa app?')) {
+          await saveOverride(sectionId, String(item.codice), {}, true);
+          onSaved();
+        }
+      }}>Elimina</button>
+    </div>
+  );
+}
