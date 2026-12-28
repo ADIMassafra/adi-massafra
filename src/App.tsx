@@ -121,7 +121,7 @@ export default function App() {
     ebook: contents.ebook.filter((e) => isNew(e.codice, e.aggiornato)).length,
     cantici: contents.cantici.filter((h) => isNew(h.codice, h.aggiornato)).length,
     dirette: contents.dirette.filter((d) => d.link && isNew(d.codice, d.aggiornato)).length,
-    contatti: contents.contatti.filter((c) => isNew(c.codice, c.aggiornato)).length,
+    contatti: 0, // Contatti: mai badge Novità (decisione Ezio 2026-12-28)
     social: contents.social.filter((s) => isNew(s.codice, s.aggiornato)).length
       + (contents.immagineSocial && isNew('immagine-social', contents.immagineSocialAggiornato) ? 1 : 0),
   };
@@ -963,7 +963,6 @@ function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader
             <div className="card-row">
               <strong>{c.nome} {c.cognome}</strong>
               {c.ruolo && <span>{c.ruolo}</span>}
-              {isNew(c.codice, c.aggiornato) && <Pill />}
             </div>
             {isAdmin && <AdminActions sectionId="contatti" item={c as unknown as Record<string, unknown>}
               onEdit={() => setEditing({ ...c })} onSaved={onSaved} />}
