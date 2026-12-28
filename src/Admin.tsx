@@ -129,6 +129,13 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (editing) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [Boolean(editing), section.id]);
+  // Banner di conferma (es. "Sincronizzato: …"): si chiude da solo dopo 3 secondi,
+  // come il banner "Link copiato". Quello "in corso…" resta finché arriva l'esito.
+  useEffect(() => {
+    if (!msg || msg.includes('in corso')) return;
+    const t = setTimeout(() => setMsg(''), 3000);
+    return () => clearTimeout(t);
+  }, [msg]);
 
   const refreshAuth = useCallback(async () => {
     if (!supabase) return;
