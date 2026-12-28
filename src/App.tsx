@@ -9,7 +9,7 @@ import { verseOfDay } from './lib/verses';
 import { registerParticipation, supabase } from './lib/supabase';
 import Admin from './Admin';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -124,15 +124,17 @@ export default function App() {
       + (contents.immagineSocial && isNew('immagine-social', contents.immagineSocialAggiornato) ? 1 : 0),
   };
   const showAdmin = isAdmin && !preview;
-  const go = (v: View) => { setView(v); window.scrollTo(0, 0); };
+  const [headerBack, setHeaderBack] = useState<(() => void) | null>(null);
+  const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
+  const go = (v: View) => { setHeaderBack(null); setView(v); window.scrollTo(0, 0); };
 
   return (
     <div className="app">
       {view !== 'home' && (
         <header className="topbar">
-          <button className="back" onClick={() => go('home')}>‹ Menù</button>
-          <span className="topbar-title">ADI Massafra</span>
-          <button className="refresh" onClick={() => void load()}>{refreshing ? '…' : 'Aggiorna'}</button>
+          <button className="back" onClick={() => headerBack ? headerBack() : go('home')}><ArrowLeft size={16} aria-hidden /> Indietro</button>
+          <span className="topbar-title">{sectionTitle[view]}</span>
+          <button className="refresh" onClick={() => void load()}><RefreshCw size={15} aria-hidden /> {refreshing ? '…' : 'Aggiorna'}</button>
         </header>
       )}
       {error && <div className="error">{error}</div>}
@@ -143,15 +145,15 @@ export default function App() {
           isAdmin={showAdmin} />
       )}
       {view === 'programmi' && (
-        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} />
+        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeaderBack} />
       )}
       {view === 'comunicazioni' && (
-        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} />
+        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeaderBack} />
       )}
-      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} />}
-      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} />}
-      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} />}
-      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} />}
+      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
+      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} onHeader={setHeaderBack} />}
+      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
+      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
       {view === 'social' && (
         <SocialSection items={contents.social} immagine={contents.immagineSocial}
           immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark} />
@@ -300,7 +302,7 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
   );
 }
 
-function Programmi({ items, isNew, mark, today }: {
+function Programmi({ items, isNew, mark, today, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Programme[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; today: string;
 }) {
@@ -312,6 +314,7 @@ function Programmi({ items, isNew, mark, today }: {
     try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
   });
   const unread = items.filter((p) => isNew(p.codice, p.aggiornato));
+  useEffect(()=>{ onHeader(detail ? () => setDetail(null) : null); },[detail,onHeader]);
 
   const weekEnd = useMemo(() => {
     const d = new Date(`${today}T12:00:00`);
@@ -344,7 +347,6 @@ function Programmi({ items, isNew, mark, today }: {
   if (detail) {
     return (
       <main className="section">
-        <button className="back" onClick={() => setDetail(null)}>‹ Indietro</button>
         <article className={`card detail ${detail.straordinario ? 'pinned' : ''}`}>
           {detail.straordinario && <span className="pin">📌</span>}
           <h2>{detail.attivita}</h2>
@@ -371,8 +373,7 @@ function Programmi({ items, isNew, mark, today }: {
   return (
     <main className="section">
       <div className="section-head">
-        <h2>Programmi</h2>
-        {unread.length > 0 && <button className="badge badge-btn" onClick={jumpUnread}>Novità - {unread.length}</button>}
+          {unread.length > 0 && <button className="badge badge-btn" onClick={jumpUnread}>Novità - {unread.length}</button>}
       </div>
       <div className="calendar">
         <div className="cal-head">
@@ -465,16 +466,16 @@ function Partecipa({ programme, done, onDone }: { programme: Programme; done: bo
   );
 }
 
-function Comunicazioni({ items, isNew, mark, showDate }: {
+function Comunicazioni({ items, isNew, mark, showDate, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Notice[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; showDate: boolean;
 }) {
   const [detail, setDetail] = useState<Notice | null>(null);
+  useEffect(()=>{ onHeader(detail ? () => setDetail(null) : null); },[detail,onHeader]);
   if (detail) {
     return (
       <main className="section">
-        <button className="back" onClick={() => setDetail(null)}>‹ Indietro</button>
-        <article className={`card detail ${detail.importante ? 'pinned' : ''}`}>
+        <article className="detail-plain">
           {detail.importante && <span className="pin">📌</span>}
           {showDate && detail.data && <small>{fmtDate(detail.data)}</small>}
           <h2>{detail.titolo}</h2>
@@ -485,7 +486,6 @@ function Comunicazioni({ items, isNew, mark, showDate }: {
   }
   return (
     <main className="section">
-      <h2>Comunicazioni</h2>
       <div className="cards">
         {items.map((n) => (
           <article key={n.codice} className={`card ${n.importante ? 'pinned' : ''}`}
@@ -501,19 +501,19 @@ function Comunicazioni({ items, isNew, mark, showDate }: {
   );
 }
 
-function Ebooks({ items, isNew, mark }: {
+function Ebooks({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Ebook[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 }) {
   const [open, setOpen] = useState<Ebook | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
   const boxRef = useRef<HTMLDivElement>(null);
+  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
   const totalPages = 30;
   if (open) {
     const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
     return (
       <main className="section ebook-reader" ref={boxRef}>
-        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
         <h2>{open.titolo}</h2>
         {isEtica ? (
           <>
@@ -542,7 +542,6 @@ function Ebooks({ items, isNew, mark }: {
   }
   return (
     <main className="section">
-      <h2>Ebook Classe Biblica</h2>
       <div className="cards">
         {items.map((e) => (
           <article key={e.codice} className="card ebook-card"
@@ -635,7 +634,7 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
   );
 }
 
-function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
+function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Hymn[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
 }) {
@@ -649,6 +648,7 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
     catch { return false; }
   });
   const canSeeMusicisti = isAdmin || musicistiUnlocked;
+  useEffect(()=>{ onHeader(open ? () => setOpen(null) : (folder||query) ? () => { setFolder(null); setQuery(''); } : null); },[open,folder,query,onHeader]);
   const folders = useMemo(() => [...new Set(items.map((h) => h.cartella || 'Inni di Lode'))], [items]);
   const searching = query.trim().length > 0;
   const list = items.filter((h) => searching
@@ -659,7 +659,6 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
     const key = open.tonalita ? transposeChord(open.tonalita, open.trasposizione + semis) : '';
     return (
       <main className="section">
-        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
         <h2>{open.numero}. {open.titolo}</h2>
         <div className="switch">
           <button className={mode === 'testo' ? 'active' : ''} onClick={() => setMode('testo')}>Testo</button>
@@ -698,8 +697,7 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
   if (!folder && !searching) {
     return (
       <main className="section">
-        <h2>Cantici</h2>
-        <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
         <div className="cards">
           {folders.map((f) => {
             const inFolder = items.filter((h) => h.cartella === f);
@@ -716,8 +714,6 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
   }
   return (
     <main className="section">
-      <button className="back" onClick={() => { setFolder(null); setQuery(''); }}>‹ Indietro</button>
-      <h2>{searching ? 'Risultati' : folder}</h2>
       <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
       <div className="cards">
         {list.map((h) => (
@@ -737,10 +733,11 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
 
 const youtubeId = (link: string) => link.match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
 
-function Dirette({ items, isNew, mark }: {
+function Dirette({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 }) {
   const [open, setOpen] = useState<Diretta | null>(null);
+  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
   const [banner, setBanner] = useState('');
   const cover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
     || items.find((d) => d.copertina)?.copertina || '';
@@ -771,7 +768,6 @@ function Dirette({ items, isNew, mark }: {
     const id = youtubeId(open.link);
     return (
       <main className="section">
-        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
         <div className="diretta-head">
           <span className="diretta-icon" aria-hidden="true"><MonitorPlay /></span>
           <h2>{open.etichetta}</h2>
@@ -788,7 +784,6 @@ function Dirette({ items, isNew, mark }: {
   }
   return (
     <main className="section">
-      <h2>Dirette</h2>
       <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
       {cover && <img className="dirette-cover" src={cover} alt="" />}
       <div className="cards dirette-cards">
@@ -807,10 +802,11 @@ function Dirette({ items, isNew, mark }: {
   );
 }
 
-function Contatti({ items, isNew, mark }: {
+function Contatti({ items, isNew, mark, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Contact[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 }) {
   const [open, setOpen] = useState<Contact | null>(null);
+  useEffect(()=>{ onHeader(open ? () => setOpen(null) : null); },[open,onHeader]);
   if (open) {
     const rows: [string, string][] = [
       ['Ruolo', open.ruolo], ['Telefono', open.telefono], ['Cellulare', open.cellulare],
@@ -818,7 +814,6 @@ function Contatti({ items, isNew, mark }: {
     ];
     return (
       <main className="section">
-        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
         <article className="card detail">
           <h2>{open.nome} {open.cognome}</h2>
           {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><strong>{k}:</strong> {v}</p>)}
@@ -840,7 +835,6 @@ function Contatti({ items, isNew, mark }: {
   }
   return (
     <main className="section">
-      <h2>Contatti</h2>
       <div className="cards">
         {items.map((c) => (
           <article key={c.codice} className="card" onClick={() => { mark(c.codice, c.aggiornato); setOpen(c); }}>
@@ -890,7 +884,6 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
   };
   return (
     <main className="section">
-      <h2>Social</h2>
       <div className="cards">
         {items.map((s) => {
           const icon = SOCIAL_ICONS[s.tipo] || SOCIAL_ICONS[s.nome.toLowerCase()];

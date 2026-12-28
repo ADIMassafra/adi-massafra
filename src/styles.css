@@ -206,3 +206,14 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .notify-btn.secondary { background: var(--surface, #fffdf7); color: var(--accent, #8a5f0e);
   border: 1px solid var(--accent, #8a5f0e); }
 .notify-later { background: none; border: 0; color: var(--dim); text-decoration: underline; cursor: pointer; }
+
+/* Header unico stile Muse: Indietro | titolo sezione | Aggiorna */
+.topbar { position: sticky; top: 0; z-index: 30; margin: -1.5rem -1rem 1rem; padding: .65rem 1rem;
+  background: var(--surface); border-bottom: 1px solid var(--border); }
+.topbar-title { flex: 1; min-width: 0; font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(1.05rem, 5vw, 1.35rem); font-weight: 700; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.topbar .back, .topbar .refresh { display: inline-flex; align-items: center; gap: .35rem; flex-shrink: 0; }
+.detail-plain { padding: .5rem 0; }
+.detail-plain h2 { font-family: Georgia, "Times New Roman", serif; font-size: 1.6rem; color: var(--text); margin: .25rem 0 .75rem; }
+.detail-plain .pin { float: right; font-size: 22px; }
