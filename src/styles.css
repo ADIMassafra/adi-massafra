@@ -483,3 +483,8 @@ button:disabled{opacity:.6}
 
 /* Calendario: prime due icone del programma sotto il giorno */
 .cal-day .cal-icons{font-size:12px;line-height:1.15;letter-spacing:-1px;white-space:nowrap;max-width:100%;overflow:hidden}
+
+/* Iscrizione registrata: nota piccola e attenuata sotto la pillola verde */
+.registered-wrap{display:inline-flex;flex-direction:column;align-items:flex-start;gap:.25rem;max-width:100%}
+.registered-wrap .registered.big{margin:1rem 0 0}
+.registered-note{font-size:.75rem;line-height:1.375;color:var(--dim)}

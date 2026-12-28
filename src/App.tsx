@@ -507,7 +507,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
               {p.iscrizione && (isAdmin
                 ? <button className="partecipa" onClick={(e) => { e.stopPropagation(); mark(p.codice, p.aggiornato); setElenco(p); }}>Elenco iscritti</button>
                 : registered.includes(p.codice)
-                ? <span className="registered">Iscrizione registrata</span>
+                ? <span className="registered-wrap"><span className="registered">Iscrizione registrata</span><small className="registered-note">Per modifiche chiedere ai responsabili</small></span>
                 : <button className="partecipa" onClick={(e) => { e.stopPropagation(); openProgramme(p); }}>Partecipa</button>)}
             </div>
             {p.luogo && <div><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.luogo)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>📍 {p.luogo}</a></div>}
@@ -530,7 +530,12 @@ function Partecipa({ programme, done, onDone }: { programme: Programme; done: bo
   const [partecipanti, setPartecipanti] = useState('1');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  if (done) return <p className="registered big">Iscrizione registrata</p>;
+  if (done) return (
+    <div className="registered-wrap">
+      <p className="registered big">Iscrizione registrata</p>
+      <small className="registered-note">Per modifiche chiedere ai responsabili</small>
+    </div>
+  );
   const submit = async () => {
     if (!nome.trim()) { setMsg('Inserisci il nome.'); return; }
     if (!cognome.trim()) { setMsg('Inserisci il cognome.'); return; }
