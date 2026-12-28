@@ -867,17 +867,20 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   );
 }
 
-const youtubeId = (link: string) => link.match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
+const youtubeId = (link: string) => (link || '').match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
 
 function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
   items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
 } & AdminProps) {
   const [open, setOpen] = useState<Diretta | null>(null);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  // Tutti gli hook prima di qualsiasi return condizionale: con useState dopo
+  // il return dell'editor, Aggiungi/Modifica facevano crashare React
+  // ("Rendered fewer hooks than expected") e i pulsanti Dirette non andavano.
+  const [banner, setBanner] = useState('');
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   if (editing) return <EditorView sectionId="dirette" initial={editing}
     onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
-  const [banner, setBanner] = useState('');
   const cover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
     || items.find((d) => d.copertina)?.copertina || '';
   const entries = items.filter((d) => d.codice !== 'copertina-dirette');
@@ -894,7 +897,7 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
     }
   };
   const shareBtn = (d: Diretta) => d.condivisione && d.link ? (
-    <button className="share-btn" aria-label="Condividi la diretta"
+    <button type="button" className="share-btn" aria-label="Condividi la diretta"
       onClick={(e) => { e.stopPropagation(); void share(d); }}>
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
         <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
@@ -927,10 +930,16 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
     <main className="section">
       <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
       {cover && <img className="dirette-cover" src={cover} alt="" />}
-      {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>}
-      {isAdmin && <button className="toggle" onClick={async () => {
+      {isAdmin && <button type="button" className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>}
+      {isAdmin && <button type="button" className="toggle" onClick={async () => {
         const url = prompt('Indirizzo immagine di copertina', cover); if (url === null) return;
-        await saveOverride('dirette', 'copertina-dirette', { etichetta: '', link: '', copertina: url.trim() }); onSaved();
+        try {
+          await saveOverride('dirette', 'copertina-dirette', { etichetta: '', link: '', copertina: url.trim() });
+          onSaved();
+        } catch {
+          setBanner('Copertina non salvata: riprova tra poco.');
+          setTimeout(() => setBanner(''), 3000);
+        }
       }}>Modifica copertina</button>}
       <div className="cards dirette-cards">
         {entries.map((d) => (
