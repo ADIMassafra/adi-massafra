@@ -50,7 +50,38 @@ export async function registerParticipation(p: {
   programma_codice: string; programma_titolo: string; programma_data: string;
   nome: string; cognome: string; partecipanti: number;
 }) {
-  if (!supabase) throw new Error('Iscrizioni non ancora attivate in questa app.');
-  const { error } = await supabase.from('iscrizioni').insert(p);
-  if (error) throw error;
+  // Passa dal server: iscrizione su Supabase e nel foglio privato
+  // condiviso con l'app Muse, quando Google Fogli è collegato.
+  const res = await fetch('/api/register', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(p),
+  });
+  const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) throw new Error(body.error || 'Iscrizione non riuscita: riprova tra poco.');
+}
+
+export async function registrationAdmin(action: 'update' | 'delete', i: {
+  id: string; partecipanti: number; programma_titolo: string; programma_data: string;
+  nome: string; cognome: string;
+}) {
+  if (!supabase) throw new Error('Supabase non configurato');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo come collaboratore, poi riprova.');
+  const res = await fetch('/api/registration-admin', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ action, ...i }),
+  });
+  const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
+}
+
+export async function syncSheet(): Promise<{ ok: boolean; configured?: boolean; synced?: number; error?: string }> {
+  if (!supabase) throw new Error('Supabase non configurato');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo come collaboratore, poi riprova.');
+  const res = await fetch('/api/sync-sheet', {
+    method: 'POST', headers: { Authorization: `Bearer ${session.access_token}` },
+  });
+  return await res.json().catch(() => ({ ok: false, error: 'Sincronizzazione non riuscita.' }));
 }

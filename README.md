@@ -198,13 +198,13 @@ I contenuti (programmi, comunicazioni, ecc.) invece **non** richiedono aggiornam
 
 - **I contenuti del foglio Google restano sincronizzati con l'app Muse.** Programmi, comunicazioni, cantici, ebook, dirette, contatti e social che stanno nel foglio Google vengono letti sia dall'app Muse sia da questa app esterna. Se modifichi il foglio (o lo modifica l'app Muse), l'app esterna vede gli stessi contenuti aggiornati.
 
-- **Le modifiche fatte dall'app esterna stanno su Supabase.** Quando tu o un collaboratore inserite, modificate o cancellate qualcosa dall'app esterna, quella modifica viene salvata su Supabase (nella tabella `contenuti_extra`) e **si vede solo nell'app esterna**. L'app Muse e il foglio Google **non** la vedono, finché non verrà collegata anche la scrittura verso il foglio Google. In pratica: se vuoi che una modifica si veda in entrambe le app, per ora falla dall'app Muse (che scrive sul foglio); se la fai dall'app esterna, la vedrà solo chi usa l'app esterna.
+- **Le modifiche dall'app esterna vanno nel foglio Google** (dopo il collegamento qui sotto): programmi, comunicazioni, ebook, cantici, dirette, contatti e social inseriti/modificati/cancellati dall'app esterna finiscono nello stesso foglio dell'app Muse, quindi si vedono in entrambe. Finché il collegamento non è attivo, la modifica resta su Supabase e si vede solo nell'app esterna; poi **Impostazioni → Google Fogli → Sincronizza ora** la sposta nel foglio.
 
-- **Le iscrizioni dell'app esterna stanno su Supabase.** Chi si iscrive a un'agape o a un'uscita dall'app esterna finisce nella tabella `iscrizioni` di Supabase, separata dal foglio delle iscrizioni dell'app Muse. L'elenco degli iscritti "esterni" lo vedi entrando come admin nell'app esterna (oppure nella tabella `iscrizioni` in Supabase → **Table Editor**).
+- **Le iscrizioni dall'app esterna** stanno su Supabase (elenco nell'app) e, dopo il collegamento, anche nel foglio privato delle iscrizioni condiviso con l'app Muse (schede **Iscrizioni** e **Iscritti**); − / + / Cancella aggiornano entrambi.
 
 - **L'immagine scaricabile della sezione Social**, se caricata dall'app esterna, viene salvata nello spazio `social` di Supabase e si vede solo nell'app esterna.
 
-- **Niente notifiche push:** come nell'app Muse, le novità si vedono con il badge "Novità" quando si apre l'app, non con una notifica sul telefono.
+- **Notifiche push:** chi attiva le notifiche nell'app esterna riceve una notifica per le novità, anche inserite dall'app esterna stessa (controllo ogni 5 minuti).
 
 ---
 
@@ -247,3 +247,23 @@ Attivazione una volta sola, tutto gratis:
 
 Invio manuale di prova: `POST /api/send-push` con header
 `Authorization: Bearer <CRON_SECRET>` e JSON `{"title":"...","body":"..."}`.
+
+
+---
+
+## Collegare la scrittura in Google Fogli (una volta sola)
+
+Così l'app esterna e l'app Muse sono tutt'una: stessa fonte, il foglio Google.
+
+1. Apri https://script.google.com con il tuo account Google e premi **Nuovo progetto**. Chiamalo `ADI Massafra - Fogli`.
+2. Cancella il codice presente, incolla tutto il file `google-apps-script/Codice.gs` di questo progetto e premi **Salva** (icona dischetto).
+3. A sinistra premi **Impostazioni progetto** (ingranaggio) → in fondo **Proprietà script** → **Aggiungi proprietà script**: nome `WEBHOOK_SECRET`, valore il segreto lungo che ti ha dato Muse. Premi **Salva proprietà script**.
+4. In alto a destra premi **Distribuisci → Nuova distribuzione**. Tipo: **App web**. Descrizione: `ADI Massafra`. **Esegui come: Me**. **Chi ha accesso: Chiunque**. Premi **Distribuisci** e autorizza con il tuo account (se Google avvisa che l'app non è verificata: **Avanzate → Vai a ADI Massafra - Fogli**).
+5. Copia l'**URL dell'app web** (finisce con `/exec`).
+6. Su Vercel → progetto `adi-massafra` → **Settings → Environment Variables** aggiungi in **Production**:
+   - `GOOGLE_SHEETS_WEBHOOK_URL` = l'URL `/exec` copiato
+   - `GOOGLE_SHEETS_WEBHOOK_SECRET` = lo stesso segreto del punto 3
+7. Su Vercel fai **Redeploy**.
+8. Apri l'app esterna, entra come proprietario → **Impostazioni → Google Fogli → Sincronizza ora**. Da quel momento ogni inserimento dall'app esterna va direttamente nel foglio Google.
+
+Il segreto non va mai in chat né su GitHub: sta solo nelle Proprietà script e su Vercel. Se un giorno lo perdi, ne crei uno nuovo e lo cambi in entrambi i posti (poi Redeploy).

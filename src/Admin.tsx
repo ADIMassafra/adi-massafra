@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid } from 'lucide-react';
+import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
-import { saveOverride, supabase, supabaseConfigured } from './lib/supabase';
+import { registrationAdmin, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -108,7 +108,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [nuovaEmail, setNuovaEmail] = useState('');
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
-  const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'>('menu');
+  const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli'>('menu');
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (editing) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [Boolean(editing), section.id]);
@@ -264,7 +264,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   return (
     <main className="section admin">
       <section className="admin-card admin-account">
-        <div><strong>{user}</strong><p className="admin-desc">Le modifiche fatte qui si vedono in questa app; i contenuti del foglio Google restano sincronizzati con l’app Muse.</p></div>
+        <div><strong>{user}</strong><p className="admin-desc">Le modifiche fatte qui vanno nel foglio Google condiviso con l’app Muse: tutt’una.</p></div>
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </section>
       {msg && <div className="banner">{msg}</div>}
@@ -276,6 +276,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
             { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
             { view: 'contenuti' as const, label: 'Contenuti', sub: 'Programmi, comunicazioni e altro', Icon: LayoutGrid },
+            ...(isOwner ? [{ view: 'fogli' as const, label: 'Google Fogli', sub: 'Sincronizza con l’app Muse', Icon: Sheet }] : []),
           ].map(({ view: v, label, sub, Icon }, i, arr) => (
             <button key={v} className={`menu-btn${i === arr.length - 1 && arr.length % 2 === 1 ? ' wide' : ''}`}
               onClick={() => setView(v)}>
@@ -341,16 +342,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {i.nome} {i.cognome} — {i.partecipanti} partecipanti
           <div className="contact-actions">
             <button onClick={async () => {
-              await supabase!.from('iscrizioni').update({ partecipanti: Math.max(1, i.partecipanti - 1) }).eq('id', i.id);
+              await registrationAdmin('update', { ...i, partecipanti: Math.max(1, i.partecipanti - 1) });
               void loadIscrizioni();
             }}>−</button>
             <button onClick={async () => {
-              await supabase!.from('iscrizioni').update({ partecipanti: i.partecipanti + 1 }).eq('id', i.id);
+              await registrationAdmin('update', { ...i, partecipanti: i.partecipanti + 1 });
               void loadIscrizioni();
             }}>+</button>
             <button onClick={async () => {
               if (confirm('Cancellare questa iscrizione?')) {
-                await supabase!.from('iscrizioni').delete().eq('id', i.id);
+                await registrationAdmin('delete', i);
                 void loadIscrizioni();
               }
             }}>Cancella</button>
@@ -373,9 +374,20 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       {contents.immagineSocial && (
         <button className="admin-exit" onClick={async () => {
           await saveOverride('immagine-social', 'immagine-social', {}, true);
-          setMsg('Immagine rimossa da questa app.'); onSaved();
+          setMsg('Immagine rimossa.'); onSaved();
         }}>Rimuovi immagine</button>
        )}</section>}
+      {view === 'fogli' && isOwner && <section className="admin-card"><h3>Google Fogli</h3>
+      <p className="admin-desc">Qui sposti nel foglio Google condiviso le modifiche rimaste su Supabase. Dopo il collegamento, ogni inserimento dall’app esterna va direttamente nel foglio, come nell’app Muse.</p>
+      <button className="primary" onClick={async () => {
+        setMsg('Sincronizzazione in corso…');
+        try {
+          const r = await syncSheet();
+          setMsg(r.ok ? `Sincronizzato: ${r.synced ?? 0} modifiche spostate nel foglio Google.` : (r.error || 'Sincronizzazione non riuscita.'));
+          if (r.ok) onSaved();
+        } catch (e) { setMsg(e instanceof Error ? e.message : 'Sincronizzazione non riuscita.'); }
+      }}>Sincronizza ora</button>
+      </section>}
       {view === 'contenuti' && <section className="admin-card"><h3>Contenuti</h3>
       <div className="admin-sections">
         {SECTIONS.map((s) => (
@@ -397,7 +409,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <div className="contact-actions">
               <button onClick={() => setEditing({ ...item })}>Modifica</button>
               <button onClick={async () => {
-                if (confirm('Eliminare questa voce da questa app?')) {
+                if (confirm('Eliminare questa voce?')) {
                   await saveOverride(section.id, String(item.codice), {}, true);
                   onSaved();
                 }
@@ -545,7 +557,7 @@ export function AdminActions({ sectionId, item, onEdit, onSaved }: {
     <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
       <button onClick={onEdit}>Modifica</button>
       <button onClick={async () => {
-        if (confirm('Eliminare questa voce da questa app?')) {
+        if (confirm('Eliminare questa voce?')) {
           await saveOverride(sectionId, String(item.codice), {}, true);
           onSaved();
         }

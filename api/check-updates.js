@@ -62,6 +62,32 @@ export default async function handler(req, res) {
         news.push({ key: `${s.view}:${codice}`, aggiornato, view: s.view, label: s.label, title: get(r, ...s.titleCols) });
       });
     }
+    // Novità salvate dall'app esterna (override su Supabase): prima il
+    // controllo guardava solo il foglio e la notifica non arrivava.
+    const LABELS = { programmi: "Programmi", comunicazioni: "Comunicazioni", ebook: "Ebook Classe Biblica", dirette: "Dirette", contatti: "Contatti", social: "Social", "immagine-social": "Social" };
+    const overrides = [];
+    try {
+      const { data } = await sb.from("contenuti_extra").select("*");
+      if (Array.isArray(data)) overrides.push(...data);
+    } catch { /* grant mancanti */ }
+    const { data: ovState } = await sb.from("push_state").select("seen").eq("id", 2).maybeSingle();
+    if (Array.isArray(ovState?.seen?.overrides)) overrides.push(...ovState.seen.overrides);
+    for (const o of overrides) {
+      if (o.eliminato || !LABELS[o.sezione]) continue;
+      const d = o.dati || {};
+      if (o.sezione === "dirette" && !d.link && o.codice !== "copertina-dirette") continue;
+      if (o.sezione === "cantici") continue;
+      const title = d.attivita || d.titolo || d.etichetta || d.nome || "";
+      const key = `${o.sezione}:${o.codice}`;
+      const aggiornato = String(o.aggiornato_il || "");
+      if (!aggiornato) continue;
+      if (!items[key] || aggiornato > items[key]) {
+        items[key] = aggiornato;
+        const existing = news.findIndex((n) => n.key === key);
+        const entry = { key, aggiornato, view: o.sezione === "immagine-social" ? "social" : o.sezione, label: LABELS[o.sezione], title };
+        if (existing >= 0) news[existing] = entry; else news.push(entry);
+      }
+    }
     const { data: state } = await sb.from("push_state").select("seen").eq("id", 1).maybeSingle();
     const seen = state?.seen || null;
     await sb.from("push_state").upsert({ id: 1, seen: items, aggiornato_il: new Date().toISOString() });
