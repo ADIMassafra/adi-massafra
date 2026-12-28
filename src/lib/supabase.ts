@@ -19,11 +19,17 @@ export async function fetchOverrides(): Promise<Override[]> {
 
 export async function saveOverride(sezione: string, codice: string, dati: Record<string, unknown>, eliminato = false) {
   if (!supabase) throw new Error('Supabase non configurato');
-  const { error } = await supabase.from('contenuti_extra').upsert(
-    { sezione, codice, dati, eliminato, aggiornato_il: new Date().toISOString() },
-    { onConflict: 'sezione,codice' },
-  );
-  if (error) throw error;
+  // Salva tramite il server dell'app: grant/RLS su contenuti_extra
+  // non devono bloccare l'inserimento dei collaboratori.
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo come collaboratore, poi riprova.');
+  const res = await fetch('/api/save-content', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({ sezione, codice, dati, eliminato }),
+  });
+  const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) throw new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.');
 }
 
 export async function registerParticipation(p: {

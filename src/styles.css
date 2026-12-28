@@ -136,7 +136,7 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .form input, .form textarea, .form select, .search {
   font: inherit; padding: 11px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); width: 100%; }
 .form input[type="checkbox"] { width: auto; align-self: flex-start; transform: scale(1.4); }
-.primary { background: var(--gold-dark); color: #fff; border: 0; border-radius: 999px; padding: 12px 22px; font-weight: 700; }
+.primary { background: var(--accent); color: var(--on-accent); border: 0; border-radius: 999px; padding: 12px 22px; font-weight: 700; }
 .editor { border: 1px solid var(--gold); border-radius: 16px; padding: 16px; background: #fffdf6; }
 .icon-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .icon-picker button { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 12px; }
