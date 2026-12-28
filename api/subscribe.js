@@ -8,6 +8,7 @@ export default async function handler(req, res) {
       vapidPublicKey: Boolean(process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY),
       vapidPrivateKey: Boolean(process.env.VAPID_PRIVATE_KEY),
       cronSecret: Boolean(process.env.CRON_SECRET),
+      serviceKeyType: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("sb_secret_") ? "secret" : (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("sb_publishable_") ? "publishable" : (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("eyJ") ? "legacy" : "altro",
     };
     try {
       const sb = adminClient();
@@ -15,7 +16,7 @@ export default async function handler(req, res) {
       if (error) throw error;
       return res.status(200).json({ ok: true, config, tabella: true });
     } catch (e) {
-      return res.status(500).json({ ok: false, config, tabella: false, error: (e.message || e.code || JSON.stringify(e)) });
+      return res.status(500).json({ ok: false, config, tabella: false, error: JSON.stringify(e), code: e.code || null, details: e.details || null, hint: e.hint || null });
     }
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Metodo non consentito" });
@@ -32,6 +33,6 @@ export default async function handler(req, res) {
     if (error) throw error;
     return res.status(200).json({ ok: true });
   } catch (e) {
-    return res.status(500).json({ error: (e.message || e.code || JSON.stringify(e)) });
+    return res.status(500).json({ error: JSON.stringify(e), code: e.code || null, details: e.details || null, hint: e.hint || null });
   }
 }
