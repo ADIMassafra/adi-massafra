@@ -294,3 +294,11 @@ p,h1,h2,h3{margin:0}
 .list-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:18px}
 .list-head h2{margin:0}
 .social-card-wrap{display:block}
+
+/* Form admin identici a Muse in chiaro e scuro: niente sfondi chiari fissi */
+.editor,.admin .editor{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);color:var(--text)}
+.editor h2,.editor h3,.form label{color:var(--text)}
+.form input,.form textarea,.form select,.search{background:var(--surface);color:var(--text);border-color:var(--border);color-scheme:light dark}
+.form input::placeholder,.form textarea::placeholder{color:var(--dim)}
+.icon-picker button{background:var(--surface);color:var(--text);border-color:var(--border)}
+.icon-picker button.chosen{background:var(--straordinario-bg);color:var(--text);border-color:var(--accent)}
