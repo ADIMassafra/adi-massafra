@@ -498,3 +498,6 @@ button:disabled{opacity:.6}
 /* Ebook: swipe sinistra/destra per cambiare pagina (zoom escluso) */
 .ebook-swipe{touch-action:pan-y pinch-zoom}
 .ebook-swipe img{-webkit-user-drag:none;user-select:none}
+
+/* Puntina straordinario/importante: centrata otticamente nel cerchio e leggermente più piccola (Ezio, 2026-12-29) */
+.card .pin{font-size:22px;line-height:1;box-sizing:border-box;padding:0 4px 4px 0}
