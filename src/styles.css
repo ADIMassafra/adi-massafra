@@ -156,6 +156,12 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .transpose { display: flex; gap: 10px; margin: 8px 0; }
 .transpose button { width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface); font-size: 22px; font-weight: 700; }
 .link-btn { background: none; border: 0; color: var(--gold-dark); text-decoration: underline; padding: 4px 0; font-size: 14px; }
+.musicisti-gate { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 18px; margin-top: 14px; text-align: center; }
+.musicisti-gate-title { font-weight: 700; font-size: 17px; margin: 0 0 6px; }
+.musicisti-gate p { color: var(--dim); line-height: 1.5; }
+.musicisti-gate .form { text-align: left; }
+.musicisti-gate .primary { align-self: center; }
 .chords { font-size: 17px; line-height: 1.35; overflow-x: auto; }
 .chord-line { display: flex; flex-wrap: wrap; min-height: 2.4em; }
 .chord-seg { display: inline-flex; flex-direction: column; white-space: pre; }

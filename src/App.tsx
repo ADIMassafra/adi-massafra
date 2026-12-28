@@ -576,6 +576,52 @@ function ChordLine({ line, semis }: { line: string; semis: number }) {
   );
 }
 
+// Only the SHA-256 hash of the Musicisti password is stored, never the password itself.
+const MUSICISTI_PASSWORD_HASH = '80c449a38c222d3f9303bfb98f77782ed07b471dad368a9bd6fcbca3719761ef';
+const MUSICISTI_STORAGE_KEY = 'adi-musicisti-sbloccato';
+
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
+  const [password, setPassword] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const submit = async () => {
+    if (!password) { setMsg('Inserisci la password.'); return; }
+    setBusy(true); setMsg('');
+    try {
+      if ((await sha256Hex(password)) === MUSICISTI_PASSWORD_HASH) {
+        try { localStorage.setItem(MUSICISTI_STORAGE_KEY, MUSICISTI_PASSWORD_HASH); } catch { /* storage unavailable */ }
+        onUnlock();
+      } else {
+        setMsg('Password errata. Riprova.');
+      }
+    } catch {
+      setMsg('Verifica non riuscita su questo dispositivo. Riprova.');
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="musicisti-gate">
+      <p className="musicisti-gate-title">🔒 Sezione riservata ai musicisti</p>
+      <p>Inserisci la password per vedere gli accordi e usare la trasposizione.
+        Su questo dispositivo non verrà chiesta di nuovo.</p>
+      <form className="form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+        <label>Password
+          <input type="password" autoComplete="current-password" value={password}
+            onChange={(e) => setPassword(e.target.value)} />
+        </label>
+        {msg && <p className="error" role="alert">{msg}</p>}
+        <button className="primary" type="submit" disabled={busy}>
+          {busy ? 'Verifica…' : 'Sblocca'}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
   items: Hymn[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
@@ -585,6 +631,11 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
   const [open, setOpen] = useState<Hymn | null>(null);
   const [mode, setMode] = useState<'testo' | 'musicisti'>('testo');
   const [semis, setSemis] = useState(0);
+  const [musicistiUnlocked, setMusicistiUnlocked] = useState(() => {
+    try { return localStorage.getItem(MUSICISTI_STORAGE_KEY) === MUSICISTI_PASSWORD_HASH; }
+    catch { return false; }
+  });
+  const canSeeMusicisti = isAdmin || musicistiUnlocked;
   const folders = useMemo(() => [...new Set(items.map((h) => h.cartella || 'Inni di Lode'))], [items]);
   const searching = query.trim().length > 0;
   const list = items.filter((h) => searching
@@ -603,6 +654,8 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
         </div>
         {mode === 'testo' ? (
           <pre className="hymn-text">{open.testo}</pre>
+        ) : !canSeeMusicisti ? (
+          <MusicistiGate onUnlock={() => setMusicistiUnlocked(true)} />
         ) : open.accordi ? (
           <>
             {key && <p className="key">Tonalità: <strong>{key}</strong></p>}
@@ -658,7 +711,7 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
           <article key={h.codice} className="card" onClick={() => { mark(h.codice, h.aggiornato); setMode('testo'); setSemis(0); setOpen(h); }}>
             <div className="card-row">
               <strong>{h.numero}. {h.titolo}</strong>
-              {h.tonalita && <span className="key-chip">{transposeChord(h.tonalita, h.trasposizione)}</span>}
+              {canSeeMusicisti && h.tonalita && <span className="key-chip">{transposeChord(h.tonalita, h.trasposizione)}</span>}
               {isNew(h.codice, h.aggiornato) && <Pill />}
             </div>
           </article>
