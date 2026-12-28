@@ -493,7 +493,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
           <div className="cards">
         {dayItems.map((p) => (
           <article key={p.codice} id={`prog-${p.codice}`}
-            className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''}`}
+            className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''} ${selectedDate === p.data ? 'selected-day' : ''}`}
             onClick={() => openProgramme(p)}>
             {p.straordinario && <span className="pin">📌</span>}
             <div className="card-row">
