@@ -468,3 +468,8 @@ button:disabled{opacity:.6}
   bottom:max(.75rem,env(safe-area-inset-bottom));z-index:6;margin:0;width:max-content;max-width:calc(100dvw - 1rem);
   background:color-mix(in srgb,var(--surface) 92%,transparent);border:1px solid var(--border);border-radius:999px;
   padding:.375rem .625rem;box-shadow:0 4px 14px rgba(0,0,0,.18)}
+
+/* Dirette: azioni collaboratore affiancate, senza sovrapposizioni */
+.dirette-admin-actions{display:flex;gap:.75rem;margin:0 0 1.25rem}
+.dirette-action-btn{flex:1 1 0;min-width:0;min-height:3.5rem;padding:.75rem .625rem;display:flex;align-items:center;justify-content:center;text-align:center;line-height:1.25}
+@media(max-width:359px){.dirette-admin-actions{gap:.5rem}.dirette-action-btn{padding-left:.375rem;padding-right:.375rem}}

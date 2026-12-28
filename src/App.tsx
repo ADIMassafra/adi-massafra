@@ -930,8 +930,9 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
     <main className="section">
       <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
       {cover && <img className="dirette-cover" src={cover} alt="" />}
-      {isAdmin && <button type="button" className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>}
-      {isAdmin && <button type="button" className="toggle" onClick={async () => {
+      {isAdmin && <div className="dirette-admin-actions">
+      <button type="button" className="primary dirette-action-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>
+      <button type="button" className="primary dirette-action-btn" onClick={async () => {
         const url = prompt('Indirizzo immagine di copertina', cover); if (url === null) return;
         try {
           await saveOverride('dirette', 'copertina-dirette', { etichetta: '', link: '', copertina: url.trim() });
@@ -940,7 +941,8 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
           setBanner('Copertina non salvata: riprova tra poco.');
           setTimeout(() => setBanner(''), 3000);
         }
-      }}>Modifica copertina</button>}
+      }}>Modifica copertina</button>
+      </div>}
       <div className="cards dirette-cards">
         {entries.map((d) => (
           <article key={d.codice} className="card diretta-card" onClick={() => { mark(d.codice, d.aggiornato); setOpen(d); }}>
