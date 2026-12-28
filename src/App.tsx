@@ -325,6 +325,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   const [mode, setMode] = useState<'settimana' | 'mese'>('settimana');
   const [detail, setDetail] = useState<Programme | null>(null);
   const [highlight, setHighlight] = useState('');
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [registered, setRegistered] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
   });
@@ -338,9 +339,11 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
     return d.toISOString().slice(0, 10);
   }, [today]);
 
-  const list = mode === 'settimana'
-    ? items.filter((p) => p.data >= today && p.data <= weekEnd)
-    : items.filter((p) => p.data.startsWith(month) && p.data >= today);
+  const list = selectedDate
+    ? items.filter((p) => p.data === selectedDate)
+    : mode === 'settimana'
+      ? items.filter((p) => p.data >= today && p.data <= weekEnd)
+      : items.filter((p) => p.data.startsWith(month) && p.data >= today);
   const grouped = new Map<string, Programme[]>();
   for (const p of [...list].sort((a, b) => `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`))) {
     const g = grouped.get(p.data) ?? []; g.push(p); grouped.set(p.data, g);
@@ -356,12 +359,13 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   const moveMonth = (delta: number) => {
     const d = new Date(y, m - 1 + delta, 1);
     setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setSelectedDate(null);
   };
   const openProgramme = (p: Programme) => { mark(p.codice, p.aggiornato); setDetail(p); };
   const jumpUnread = () => {
     const p = unread[0];
     if (!p) return;
-    setMonth(p.data.slice(0, 7)); setMode('mese'); setHighlight(p.codice);
+    setMonth(p.data.slice(0, 7)); setMode('mese'); setSelectedDate(null); setHighlight(p.codice);
     mark(p.codice, p.aggiornato);
     setTimeout(() => document.getElementById(`prog-${p.codice}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
   };
@@ -417,8 +421,14 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
             const straordinario = dayItems.some((p) => p.straordinario);
             return (
               <button key={data} disabled={!dayItems.length}
-                className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''}`}
-                onClick={() => { dayItems.forEach((p) => mark(p.codice, p.aggiornato)); setMode('mese'); if (dayItems[0]) openProgramme(dayItems[0]); }}>
+                className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''} ${selectedDate === data ? 'selected' : ''}`}
+                onClick={() => {
+                  // Come Muse: il giorno si evidenzia e il programma
+                  // compare sotto; si apre solo toccando il programma.
+                  dayItems.forEach((p) => mark(p.codice, p.aggiornato));
+                  setSelectedDate(data);
+                  setTimeout(() => document.getElementById('programme-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+                }}>
                 <span>{i + 1}</span>
                 {dayItems.length > 0 && <small>{dayItems[0].icone[0] ? iconEmoji(dayItems[0].icone[0]) : '•'}</small>}
                 {hasUnread && <i className="red-dot" />}
@@ -430,14 +440,16 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
       {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ data: today, ora: '18:30' })}>+ Aggiungi programma</button>}
       <div className="list-head">
         <h2>Programmi in arrivo</h2>
-        <button className="toggle" aria-pressed={mode === 'mese'} onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
+        <button className="toggle" aria-pressed={mode === 'mese'} onClick={() => { setSelectedDate(null); setMode(mode === 'settimana' ? 'mese' : 'settimana'); }}>
           {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
         </button>
       </div>
-      <p className="list-range">{mode === 'mese'
+      <p className="list-range">{selectedDate
+        ? `Giorno selezionato nel calendario: ${cap(fmtDate(selectedDate))}`
+        : mode === 'mese'
         ? (month === today.slice(0, 7) ? `Mese corrente, da oggi al ${fmtDateShort(monthEnd)}` : `${capMonth}: tutti i programmi del mese selezionato`)
         : `${weekEnd > sunday ? 'Settimana corrente e prossima' : 'Settimana corrente'}, fino a ${cap(fmtDate(weekEnd))}`}</p>
-      <div className="prog-groups">
+      <div className="prog-groups" id="programme-list">
         {[...grouped.entries()].map(([dateKey, dayItems]) => (
         <section key={dateKey} className="prog-group" aria-label={fmtDate(dateKey)}>
           <h3 className="prog-date">{dateKey === today ? 'Oggi · ' : ''}{cap(fmtDate(dateKey))}</h3>
@@ -445,7 +457,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
         {dayItems.map((p) => (
           <article key={p.codice} id={`prog-${p.codice}`}
             className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''}`}
-            onClick={() => { mark(p.codice, p.aggiornato); if (p.nota || p.iscrizione) setDetail(p); }}>
+            onClick={() => openProgramme(p)}>
             {p.straordinario && <span className="pin">📌</span>}
             <div className="card-row">
               <span className="when">🕐 {p.ora}</span>
