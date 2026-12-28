@@ -628,6 +628,7 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
   const [page, setPageState] = useState(() => Math.max(1, Number(currentParams().get('pagina')) || 1));
   const setPage = (n: number) => { setPageState(n); updateNav({ pagina: n > 1 ? String(n) : null }); };
   const [zoom, setZoom] = useState(1);
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
   const [fallbackFull, setFallbackFull] = useState(false);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   useEffect(() => {
@@ -650,8 +651,18 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
         <h2>{open.titolo}</h2>
         {isEtica ? (
           <>
-            <div className="ebook-page">
-              <img src={`/ebook/etica-biblica/pagina-${String(page).padStart(2, '0')}.jpg`}
+            <div className="ebook-page ebook-swipe"
+              onPointerDown={(ev) => { if (zoom <= 1) swipeStart.current = { x: ev.clientX, y: ev.clientY }; }}
+              onPointerUp={(ev) => {
+                const start = swipeStart.current; swipeStart.current = null;
+                if (!start || zoom > 1) return;
+                const dx = ev.clientX - start.x; const dy = ev.clientY - start.y;
+                if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+                if (dx < 0 && page < totalPages) setPage(page + 1);
+                if (dx > 0 && page > 1) setPage(page - 1);
+              }}
+              onPointerCancel={() => { swipeStart.current = null; }}>
+              <img draggable={false} src={`/ebook/etica-biblica/pagina-${String(page).padStart(2, '0')}.jpg`}
                 alt={`Pagina ${page}`}
                 style={isFull
                   ? (zoom > 1 ? { width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' } : undefined)
