@@ -456,6 +456,8 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
             const dayItems = items.filter((p) => p.data === data);
             const hasUnread = dayItems.some((p) => isNew(p.codice, p.aggiornato));
             const straordinario = dayItems.some((p) => p.straordinario);
+            // Prime due icone del programma (o dei programmi) del giorno
+            const dayIcons = [...new Set(dayItems.flatMap((p) => p.icone))].slice(0, 2);
             return (
               <button key={data} disabled={!dayItems.length}
                 className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''} ${selectedDate === data ? 'selected' : ''}`}
@@ -467,7 +469,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
                   setTimeout(() => document.getElementById('programme-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
                 }}>
                 <span>{i + 1}</span>
-                {dayItems.length > 0 && <small>{dayItems[0].icone[0] ? iconEmoji(dayItems[0].icone[0]) : '•'}</small>}
+                {dayItems.length > 0 && <small className="cal-icons">{dayIcons.length ? dayIcons.map(iconEmoji).join('') : '•'}</small>}
                 {hasUnread && <i className="red-dot" />}
               </button>
             );

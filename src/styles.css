@@ -480,3 +480,6 @@ button:disabled{opacity:.6}
 .topbar { display: grid; grid-template-columns: 1fr auto 1fr; }
 .topbar .back { justify-self: start; }
 .topbar-title { text-align: center; }
+
+/* Calendario: prime due icone del programma sotto il giorno */
+.cal-day .cal-icons{font-size:12px;line-height:1.15;letter-spacing:-1px;white-space:nowrap;max-width:100%;overflow:hidden}
