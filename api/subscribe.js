@@ -17,9 +17,10 @@ export default async function handler(req, res) {
       config.probeStatus = probe.status;
       config.probeBody = (await probe.text()).slice(0, 200);
       const sb = adminClient();
-      const { error } = await sb.from("push_subscriptions").select("id", { count: "exact", head: true });
+      const { error, count } = await sb.from("push_subscriptions").select("id", { count: "exact", head: true });
       if (error) throw error;
-      return res.status(200).json({ ok: true, config, tabella: true });
+      const { data: state } = await sb.from("push_state").select("seen,aggiornato_il").eq("id", 1).maybeSingle();
+      return res.status(200).json({ ok: true, config, tabella: true, dispositivi: count, ultimoControllo: state?.aggiornato_il || null, vociViste: state?.seen ? Object.keys(state.seen).length : 0 });
     } catch (e) {
       return res.status(500).json({ ok: false, config, tabella: false, error: JSON.stringify(e), code: e.code || null, details: e.details || null, hint: e.hint || null });
     }

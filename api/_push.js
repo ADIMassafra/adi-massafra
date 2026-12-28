@@ -27,18 +27,19 @@ export async function sendToAll(payload) {
   const wp = configureWebPush();
   const { data: subs, error } = await sb.from("push_subscriptions").select("id,endpoint,keys");
   if (error) throw error;
-  let sent = 0, removed = 0;
+  let sent = 0, removed = 0; const errors = [];
   for (const s of subs || []) {
     try {
       await wp.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 86400, urgency: "high" });
       sent++;
     } catch (e) {
+      errors.push(e?.statusCode || String(e?.message || e).slice(0, 120));
       if (e && (e.statusCode === 404 || e.statusCode === 410)) {
         await sb.from("push_subscriptions").delete().eq("id", s.id); removed++;
       }
     }
   }
-  return { sent, removed, total: (subs || []).length };
+  return { sent, removed, total: (subs || []).length, errors };
 }
 export function authorized(req) {
   const secret = process.env.CRON_SECRET;
