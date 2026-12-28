@@ -132,9 +132,9 @@ export default function App() {
     <div className="app">
       {view !== 'home' && (
         <header className="topbar">
-          <button className="back" onClick={() => headerBack ? headerBack() : go('home')}><ArrowLeft size={16} aria-hidden /> Indietro</button>
+          <button className="back" onClick={() => headerBack ? headerBack() : go('home')}><ArrowLeft size={16} aria-hidden /> {headerBack ? 'Indietro' : 'Menù'}</button>
           <span className="topbar-title">{sectionTitle[view]}</span>
-          <button className="refresh" onClick={() => void load()}><RefreshCw size={15} aria-hidden /> {refreshing ? '…' : 'Aggiorna'}</button>
+          <button className="refresh" onClick={() => void load()}><RefreshCw size={14} aria-hidden /> {refreshing ? '…' : 'Aggiorna'}</button>
         </header>
       )}
       {error && <div className="error">{error}</div>}
