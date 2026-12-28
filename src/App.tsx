@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   siFacebook, siInstagram, siYoutube, siWhatsapp, siTelegram, siTiktok,
   siX, siThreads, siMessenger, siSpotify,
@@ -591,38 +591,25 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
   const [open, setOpen] = useState<Ebook | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
-  const [full, setFull] = useState(false);
   const [fallbackFull, setFallbackFull] = useState(false);
-  const boxRef = useRef<HTMLElement>(null);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   useEffect(() => {
-    const onChange = () => { setFull(Boolean(document.fullscreenElement)); if (!document.fullscreenElement) setFallbackFull(false); };
-    document.addEventListener('fullscreenchange', onChange);
-    return () => document.removeEventListener('fullscreenchange', onChange);
-  }, []);
-  const isFull = full || fallbackFull;
-  const toggleFull = async () => {
-    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => undefined); return; }
-    if (fallbackFull) { setFallbackFull(false); return; }
-    // Su iPhone/iPad il tutto schermo nativo sugli elementi non esiste:
-    // in quel caso (o se il browser lo rifiuta) usiamo una schermata
-    // intera nostra, con la pagina centrata e il pulsante per uscire.
-    try {
-      if (!boxRef.current?.requestFullscreen) throw new Error('non supportato');
-      await boxRef.current.requestFullscreen();
-    } catch { setFallbackFull(true); }
-  };
+    if (!fallbackFull) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = previous; };
+  }, [fallbackFull]);
+  const isFull = fallbackFull;
+  // Tutto schermo interno all'app (overlay a pagina intera): niente
+  // requestFullscreen nativo, così il browser non mostra l'avviso
+  // "per uscire dalla modalità a schermo intero…".
+  const toggleFull = () => setFallbackFull((v) => !v);
   const totalPages = 30;
   if (editing) return <EditorView sectionId="ebook" initial={editing} onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
     return (
-      <main className={`section ebook-reader${isFull ? ' is-fullscreen' : ''}${fallbackFull ? ' is-fallback' : ''}`} ref={boxRef}>
-        {isFull && (
-          <button className="ebook-exit" onClick={() => void toggleFull()} aria-label="Esci da tutto schermo">
-            ← Indietro
-          </button>
-        )}
+      <main className={`section ebook-reader${isFull ? ' is-fullscreen is-fallback' : ''}`}>
         <h2>{open.titolo}</h2>
         {isEtica ? (
           <>
@@ -639,7 +626,7 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
               <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Avanti ›</button>
               <button onClick={() => setZoom(Math.max(1, zoom - 0.5))}>−</button>
               <button onClick={() => setZoom(Math.min(3, zoom + 0.5))}>+</button>
-              <button onClick={() => void toggleFull()}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
+              <button onClick={toggleFull}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
             </div>
           </>
         ) : (
@@ -649,7 +636,7 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
                 src={`${open.link}${open.link.includes('?') ? '&' : '?'}embed`} allowFullScreen />
             </div>
             <div className="ebook-controls">
-              <button onClick={() => void toggleFull()}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
+              <button onClick={toggleFull}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
             </div>
           </>
         )}

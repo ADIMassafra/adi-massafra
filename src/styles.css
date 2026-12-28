@@ -448,21 +448,18 @@ button:disabled{opacity:.6}
 .iscritti-add{min-height:3.5rem;font-size:1.0625rem;border-radius:999px}
 .elenco-btn{align-self:flex-start;margin-top:.75rem}
 
-/* Ebook a tutto schermo: pagina centrata su ogni dispositivo + uscita visibile.
-   Vale per il tutto schermo nativo e per la schermata intera di riserva
-   (iPhone/iPad, dove il tutto schermo sugli elementi non è supportato). */
+/* Ebook a tutto schermo interno all'app (overlay): pagina centrata su ogni
+   dispositivo, uscita solo dal pulsante in basso "Esci da tutto schermo".
+   Niente fullscreen nativo, così il browser non mostra il suo avviso. */
 .ebook-reader{position:relative}
 .ebook-page{overflow:auto}
 .ebook-page img{margin:0 auto}
-.ebook-exit{position:absolute;top:max(.75rem,env(safe-area-inset-top));left:max(.75rem,env(safe-area-inset-left));z-index:6;
-  display:inline-flex;align-items:center;gap:.375rem;background:var(--accent);color:var(--on-accent);border:0;border-radius:999px;
-  padding:.625rem 1.125rem;font-size:1rem;font-weight:700;line-height:1.375;box-shadow:0 4px 14px rgba(0,0,0,.3)}
 .ebook-reader.is-fullscreen{background:var(--bg);width:100dvw;height:100dvh;max-width:none;margin:0;
   display:flex;flex-direction:column;overflow:hidden}
 .ebook-reader.is-fallback{position:fixed;inset:0;z-index:100}
 .ebook-reader.is-fullscreen h2{display:none}
 .ebook-reader.is-fullscreen .ebook-page{flex:1;min-height:0;min-width:0;display:flex;overflow:auto;
-  padding:4.25rem .75rem;box-sizing:border-box}
+  padding:.75rem .75rem 4.25rem;box-sizing:border-box}
 .ebook-reader.is-fullscreen .ebook-page img{margin:auto;width:auto;height:auto;
   max-width:100%;max-height:100%;object-fit:contain;border-radius:8px}
 .ebook-reader.is-fullscreen .ebook-page .canva{margin:auto;width:100%;height:100%;
