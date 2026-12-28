@@ -2,6 +2,7 @@ import { adminClient } from "./_push.js";
 import { requireAdmin } from "./_auth.js";
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { clearOverride } from "./save-content.js";
+import { listCancellations } from "./_registrations.js";
 
 // Sposta nel foglio Google tutte le modifiche rimaste su Supabase
 // (override), poi le toglie da Supabase: da lì in poi è tutt'una.
@@ -41,6 +42,19 @@ export default async function handler(req, res) {
     });
     if (sheet.ok) { synced++; await clearOverride(sb, o.sezione, o.codice); }
     else errors.push(`${o.sezione}: ${sheet.error}`);
+  }
+  // Archivio iscrizioni: ricostruisce le schede per programma dalle
+  // iscrizioni già nel foglio e riscrive i motivi di annullamento.
+  const backfill = await sheetsWrite({ action: "archive-backfill" });
+  if (!backfill.ok) {
+    errors.push(backfill.error === "azione sconosciuta"
+      ? "archivio: aggiorna il codice in Apps Script (Codice.gs versione 2) e fai una nuova distribuzione"
+      : `archivio: ${backfill.error}`);
+  } else {
+    for (const c of await listCancellations()) {
+      const r = await sheetsWrite({ action: "programme-cancel", ...c });
+      if (!r.ok) errors.push(`archivio: ${r.error}`);
+    }
   }
   const first = errors[0] || "";
   const friendly = first.includes("non autorizzato")

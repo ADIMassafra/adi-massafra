@@ -31,7 +31,8 @@ export async function fetchOverrides(): Promise<Override[]> {
   return [...byKey.values()];
 }
 
-export async function saveOverride(sezione: string, codice: string, dati: Record<string, unknown>, eliminato = false) {
+export async function saveOverride(sezione: string, codice: string, dati: Record<string, unknown>, eliminato = false,
+  cancellazione?: { motivo: string; programma_titolo: string; programma_data: string }) {
   if (!supabase) throw new Error('Supabase non configurato');
   // Salva tramite il server dell'app: grant/RLS su contenuti_extra
   // non devono bloccare l'inserimento dei collaboratori.
@@ -40,7 +41,7 @@ export async function saveOverride(sezione: string, codice: string, dati: Record
   const res = await fetch('/api/save-content', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ sezione, codice, dati, eliminato }),
+    body: JSON.stringify({ sezione, codice, dati, eliminato, cancellazione }),
   });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
   if (!res.ok || !body.ok) throw new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.');
@@ -86,11 +87,19 @@ export async function syncSheet(): Promise<{ ok: boolean; configured?: boolean; 
   return await res.json().catch(() => ({ ok: false, error: 'Sincronizzazione non riuscita.' }));
 }
 
-export async function fetchRegistrations<T>() {
-  if (!supabase) return [] as T[];
+export interface Cancellazione {
+  programma_codice: string; programma_titolo: string; programma_data: string; motivo: string;
+}
+export async function fetchRegistrations<T>(): Promise<{ iscrizioni: T[]; cancellazioni: Cancellazione[] }> {
+  const empty = { iscrizioni: [] as T[], cancellazioni: [] as Cancellazione[] };
+  if (!supabase) return empty;
   const { data: { session } } = await supabase.auth.getSession();
-  if (!session) return [] as T[];
+  if (!session) return empty;
   const res = await fetch('/api/registrations', { headers: { Authorization: `Bearer ${session.access_token}` } });
-  const body = await res.json().catch(() => ({})) as { iscrizioni?: T[] };
-  return res.ok && Array.isArray(body.iscrizioni) ? body.iscrizioni : [] as T[];
+  const body = await res.json().catch(() => ({})) as { iscrizioni?: T[]; cancellazioni?: Cancellazione[] };
+  if (!res.ok) return empty;
+  return {
+    iscrizioni: Array.isArray(body.iscrizioni) ? body.iscrizioni : [],
+    cancellazioni: Array.isArray(body.cancellazioni) ? body.cancellazioni : [],
+  };
 }

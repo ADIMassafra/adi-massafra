@@ -1,4 +1,4 @@
-// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi.
+// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi. Versione 2: archivio iscrizioni per programma.
 // Gira come Ezio. Protetto dal segreto WEBHOOK_SECRET (Proprietà script),
 // lo stesso valore va su Vercel come GOOGLE_SHEETS_WEBHOOK_SECRET.
 var CONTENUTI_ID = '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
@@ -52,6 +52,9 @@ function doPost(e) {
     if (body.action === 'register') return out(scriviIscrizione(body));
     if (body.action === 'registration-update') return out(aggiornaIscrizione(body));
     if (body.action === 'registration-delete') return out(cancellaIscrizione(body));
+    if (body.action === 'programme-cancel') return out(annullaProgramma(body));
+    if (body.action === 'archive-backfill') return out(ricostruisciArchivio());
+    if (body.action === 'ping') return out({ ok: true, version: 2 });
     return out({ ok: false, error: 'azione sconosciuta' });
   } catch (err) {
     return out({ ok: false, error: String(err && err.message || err) });
@@ -128,12 +131,17 @@ function scriviIscrizione(body) {
     ]);
   }
   var iscritti = ss.getSheetByName('Iscritti');
-  if (iscritti) {
+  if (iscritti && !dataPassata(body.programma_data)) {
     iscritti.appendRow([
       body.programma_titolo, body.programma_data, nomeCognome,
       body.partecipanti, iscrittoIl
     ]);
   }
+  // Archivio storico per programma, come nell'app Muse: scheda
+  // "Titolo gg-mm-aaaa" con nomi, numeri e totale, resta per sempre.
+  scriviArchivio(ss, body.programma_titolo, body.programma_data,
+    body.id, nomeCognome, body.partecipanti, iscrittoIl);
+  pulisciIscritti(ss);
   return { ok: true };
 }
 
@@ -148,6 +156,7 @@ function aggiornaIscrizione(body) {
     }
   }
   aggiornaIscritti(ss, body, false);
+  aggiornaArchivio(ss, body, false);
   return { ok: true };
 }
 
@@ -162,6 +171,7 @@ function cancellaIscrizione(body) {
     }
   }
   aggiornaIscritti(ss, body, true);
+  aggiornaArchivio(ss, body, true);
   return { ok: true };
 }
 
@@ -178,4 +188,179 @@ function aggiornaIscritti(ss, body, cancella) {
       return;
     }
   }
+}
+
+
+// ---------- Archivio storico iscrizioni (come app Muse) ----------
+function dataISO(v) {
+  var s = String(v || '').trim();
+  var m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return m[1] + '-' + m[2] + '-' + m[3];
+  m = s.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})/);
+  if (m) return m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2);
+  if (v instanceof Date) return Utilities.formatDate(v, 'Europe/Rome', 'yyyy-MM-dd');
+  return '';
+}
+function dataPassata(v) {
+  var iso = dataISO(v);
+  if (!iso) return false;
+  return iso < Utilities.formatDate(new Date(), 'Europe/Rome', 'yyyy-MM-dd');
+}
+function nomeSchedaArchivio(titolo, data) {
+  var iso = dataISO(data);
+  var suffisso = iso ? ' ' + iso.slice(8, 10) + '-' + iso.slice(5, 7) + '-' + iso.slice(0, 4) : '';
+  var nome = (String(titolo || 'Programma').trim() + suffisso)
+    .replace(/[\[\]:*?\/\\]/g, '-').slice(0, 100).trim();
+  return nome || 'Archivio iscrizioni';
+}
+// Trova (o crea) la scheda archivio; ritorna {sheet, headerRow, colCodice}
+function schedaArchivio(ss, titolo, data, crea) {
+  var nome = nomeSchedaArchivio(titolo, data);
+  var sheet = ss.getSheetByName(nome);
+  if (!sheet) {
+    if (!crea) return null;
+    sheet = ss.insertSheet(nome);
+    sheet.getRange(1, 1).setValue(String(titolo || '') + (data ? ' — ' + data : ''));
+    sheet.getRange(2, 1, 1, 4).setValues([['Nome e cognome', 'Numero partecipanti', 'Iscritto il', 'Codice iscrizione']]);
+    sheet.getRange(3, 1, 1, 2).setValues([['Totale partecipanti', 0]]);
+    sheet.setFrozenRows(2);
+  }
+  var headerRow = 0, colCodice = 0;
+  var maxRow = Math.min(sheet.getLastRow(), 6);
+  if (maxRow >= 1) {
+    var vals = sheet.getRange(1, 1, maxRow, Math.max(1, sheet.getLastColumn())).getValues();
+    for (var r = 0; r < vals.length; r++) {
+      for (var c = 0; c < vals[r].length; c++) {
+        if (String(vals[r][c]).trim() === 'Nome e cognome') headerRow = r + 1;
+        if (String(vals[r][c]).trim() === 'Codice iscrizione') colCodice = c + 1;
+      }
+      if (headerRow) break;
+    }
+  }
+  if (!headerRow) { // scheda esistente senza intestazioni riconoscibili: aggiungile in fondo
+    headerRow = sheet.getLastRow() + 1;
+    sheet.getRange(headerRow, 1, 1, 4).setValues([['Nome e cognome', 'Numero partecipanti', 'Iscritto il', 'Codice iscrizione']]);
+    colCodice = 4;
+  }
+  if (!colCodice) {
+    colCodice = Math.max(4, sheet.getLastColumn() + 1);
+    sheet.getRange(headerRow, colCodice).setValue('Codice iscrizione');
+  }
+  return { sheet: sheet, headerRow: headerRow, colCodice: colCodice };
+}
+function rigaTotaleArchivio(arch) {
+  var last = arch.sheet.getLastRow();
+  if (last <= arch.headerRow) return 0;
+  var vals = arch.sheet.getRange(arch.headerRow + 1, 1, last - arch.headerRow, 1).getValues();
+  for (var i = 0; i < vals.length; i++) {
+    if (String(vals[i][0]).trim() === 'Totale partecipanti') return arch.headerRow + 1 + i;
+  }
+  return 0;
+}
+function aggiornaTotaleArchivio(arch) {
+  var totaleRow = rigaTotaleArchivio(arch);
+  var last = arch.sheet.getLastRow();
+  var fine = totaleRow ? totaleRow - 1 : last;
+  var somma = 0;
+  if (fine > arch.headerRow) {
+    var vals = arch.sheet.getRange(arch.headerRow + 1, 2, fine - arch.headerRow, 1).getValues();
+    vals.forEach(function (v) { somma += Number(v[0]) || 0; });
+  }
+  if (!totaleRow) totaleRow = last + 1;
+  arch.sheet.getRange(totaleRow, 1, 1, 2).setValues([['Totale partecipanti', somma]]);
+}
+function trovaRigaArchivio(arch, id, nomeCognome) {
+  var last = arch.sheet.getLastRow();
+  if (last <= arch.headerRow) return 0;
+  var n = last - arch.headerRow;
+  var codici = arch.sheet.getRange(arch.headerRow + 1, arch.colCodice, n, 1).getValues();
+  for (var i = 0; i < n; i++) {
+    if (id && String(codici[i][0]) === String(id)) return arch.headerRow + 1 + i;
+  }
+  var nomi = arch.sheet.getRange(arch.headerRow + 1, 1, n, 1).getValues();
+  for (var j = 0; j < n; j++) {
+    if (String(nomi[j][0]).trim() === String(nomeCognome || '').trim() &&
+        String(nomi[j][0]).trim() !== 'Totale partecipanti') return arch.headerRow + 1 + j;
+  }
+  return 0;
+}
+function scriviArchivio(ss, titolo, data, id, nomeCognome, partecipanti, iscrittoIl) {
+  var arch = schedaArchivio(ss, titolo, data, true);
+  if (trovaRigaArchivio(arch, id, nomeCognome)) { aggiornaTotaleArchivio(arch); return; }
+  var totaleRow = rigaTotaleArchivio(arch);
+  var row = totaleRow || arch.sheet.getLastRow() + 1;
+  if (totaleRow) arch.sheet.insertRowBefore(totaleRow);
+  arch.sheet.getRange(row, 1, 1, 3).setValues([[nomeCognome, partecipanti, iscrittoIl]]);
+  arch.sheet.getRange(row, arch.colCodice).setValue(id || '');
+  aggiornaTotaleArchivio(arch);
+}
+function aggiornaArchivio(ss, body, cancella) {
+  var nomeCognome = (body.nome + ' ' + body.cognome).trim();
+  var arch = schedaArchivio(ss, body.programma_titolo, body.programma_data, false);
+  if (!arch) return;
+  var row = trovaRigaArchivio(arch, body.id, nomeCognome);
+  if (!row) return;
+  if (cancella) arch.sheet.deleteRow(row);
+  else arch.sheet.getRange(row, 2).setValue(body.partecipanti);
+  aggiornaTotaleArchivio(arch);
+}
+// Cancellazione programma con iscrizione: motivo in cima alla scheda
+// archivio, nomi e numeri restano; via da Iscritti (elenco corrente).
+function annullaProgramma(body) {
+  var ss = SpreadsheetApp.openById(ISCRIZIONI_ID);
+  var arch = schedaArchivio(ss, body.programma_titolo, body.programma_data, true);
+  arch.sheet.getRange(1, 1).setValue('Annullata per: ' + String(body.motivo || '').trim());
+  aggiornaTotaleArchivio(arch);
+  var iscrizioni = ss.getSheetByName('Iscrizioni');
+  if (iscrizioni && iscrizioni.getLastRow() >= 2) {
+    var headers = intestazioni(iscrizioni);
+    var colStato = colonna(headers, 'Stato');
+    var vals = iscrizioni.getRange(2, 1, iscrizioni.getLastRow() - 1, Math.max(2, headers.length)).getValues();
+    for (var i = 0; i < vals.length; i++) {
+      if (String(vals[i][1]) === String(body.programma_codice) && colStato) {
+        iscrizioni.getRange(i + 2, colStato).setValue('Annullata');
+      }
+    }
+  }
+  var iscritti = ss.getSheetByName('Iscritti');
+  if (iscritti && iscritti.getLastRow() >= 2) {
+    var righe = iscritti.getRange(2, 1, iscritti.getLastRow() - 1, 5).getValues();
+    for (var j = righe.length - 1; j >= 0; j--) {
+      if (String(righe[j][0]) === String(body.programma_titolo) &&
+          dataISO(righe[j][1]) === dataISO(body.programma_data)) iscritti.deleteRow(j + 2);
+    }
+  }
+  return { ok: true, archivio: arch.sheet.getName() };
+}
+// Iscritti = solo programmi in arrivo: i passati restano solo in archivio.
+function pulisciIscritti(ss) {
+  var iscritti = ss.getSheetByName('Iscritti');
+  if (!iscritti || iscritti.getLastRow() < 2) return;
+  var righe = iscritti.getRange(2, 1, iscritti.getLastRow() - 1, 5).getValues();
+  for (var i = righe.length - 1; i >= 0; i--) {
+    if (dataPassata(righe[i][1])) iscritti.deleteRow(i + 2);
+  }
+}
+// Ricostruisce le schede archivio dalle iscrizioni già nel foglio
+// (idempotente: chi c'è già non viene duplicato).
+function ricostruisciArchivio() {
+  var ss = SpreadsheetApp.openById(ISCRIZIONI_ID);
+  var iscrizioni = ss.getSheetByName('Iscrizioni');
+  var create = 0;
+  if (iscrizioni && iscrizioni.getLastRow() >= 2) {
+    var headers = intestazioni(iscrizioni);
+    var col = function (nome, fallback) { var i = headers.indexOf(nome); return i >= 0 ? i : fallback - 1; };
+    var cId = col('Codice', 1), cTitolo = col('Programma', 3), cData = col('Data', 4);
+    var cNome = col('Nome e cognome', 5), cNum = col('Numero partecipanti', 6);
+    var cQuando = col('Iscritto il', 7), cStato = col('Stato', 8);
+    var vals = iscrizioni.getRange(2, 1, iscrizioni.getLastRow() - 1, headers.length).getValues();
+    vals.forEach(function (v) {
+      if (String(v[cStato]).trim() === 'Annullata') return;
+      if (!v[cTitolo] || !v[cNome]) return;
+      scriviArchivio(ss, v[cTitolo], v[cData], v[cId], v[cNome], v[cNum], v[cQuando]);
+      create++;
+    });
+  }
+  pulisciIscritti(ss);
+  return { ok: true, archivio: create };
 }

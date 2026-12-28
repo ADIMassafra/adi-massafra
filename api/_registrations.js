@@ -48,3 +48,24 @@ export async function deleteRegistration(id) {
   else if (error) throw error;
   return { deleted: true };
 }
+
+// Programmi con iscrizione cancellati: motivo conservato per
+// l'archivio (push_state id=4), come "Annullata per: …" nel foglio.
+export async function listCancellations() {
+  const sb = adminClient();
+  const { data, error } = await sb.from("push_state").select("seen").eq("id", 4).maybeSingle();
+  if (error) return [];
+  return Array.isArray(data?.seen?.cancellations) ? data.seen.cancellations : [];
+}
+export async function recordCancellation(c) {
+  const sb = adminClient();
+  const all = await listCancellations();
+  const next = all.filter((x) => x.programma_codice !== c.programma_codice);
+  next.push({ ...c, annullata_il: new Date().toISOString() });
+  const { error } = await sb.from("push_state").upsert(
+    { id: 4, seen: { cancellations: next }, aggiornato_il: new Date().toISOString() },
+    { onConflict: "id" },
+  );
+  if (error) throw error;
+  return next;
+}

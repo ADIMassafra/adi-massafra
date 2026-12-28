@@ -1,6 +1,7 @@
 import { adminClient } from "./_push.js";
 import { requireAdmin } from "./_auth.js";
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
+import { recordCancellation } from "./_registrations.js";
 
 // Salvataggio contenuti dal server.
 // Se Google Fogli è collegato (webhook Apps Script), la modifica va
@@ -44,13 +45,30 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
-  const { sezione, codice, dati, eliminato } = req.body || {};
+  const { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
   if (!sezione || !codice) return res.status(400).json({ ok: false, error: "dati mancanti" });
   const row = {
     sezione, codice, dati: dati || {}, eliminato: Boolean(eliminato),
     aggiornato_il: new Date().toISOString(),
   };
   const sb = adminClient();
+  // Programma con iscrizione cancellato: motivo nell'archivio
+  // (Supabase + scheda archivio nel foglio iscrizioni), nomi e
+  // numeri restano, come nell'app Muse.
+  let archiveWarning;
+  if (sezione === "programmi" && eliminato && cancellazione?.motivo) {
+    const c = {
+      programma_codice: String(codice),
+      programma_titolo: String(cancellazione.programma_titolo || ""),
+      programma_data: String(cancellazione.programma_data || ""),
+      motivo: String(cancellazione.motivo).trim(),
+    };
+    try { await recordCancellation(c); } catch { /* resta il foglio */ }
+    if (sheetsConfigured()) {
+      const arch = await sheetsWrite({ action: "programme-cancel", ...c });
+      if (!arch.ok) archiveWarning = arch.error;
+    }
+  }
   // L'immagine Social resta su Supabase Storage (formato a parti del
   // foglio non toccato): tutto il resto va nel foglio condiviso.
   if (sezione !== "immagine-social" && sheetsConfigured()) {
@@ -60,11 +78,11 @@ export default async function handler(req, res) {
     });
     if (sheet.ok) {
       await clearOverride(sb, sezione, codice);
-      return res.status(200).json({ ok: true, sheet: true });
+      return res.status(200).json({ ok: true, sheet: true, archiveWarning });
     }
     await storeOverride(sb, row);
-    return res.status(200).json({ ok: true, sheet: false, warning: sheet.error });
+    return res.status(200).json({ ok: true, sheet: false, warning: sheet.error, archiveWarning });
   }
   await storeOverride(sb, row);
-  return res.status(200).json({ ok: true, sheet: false });
+  return res.status(200).json({ ok: true, sheet: false, archiveWarning });
 }

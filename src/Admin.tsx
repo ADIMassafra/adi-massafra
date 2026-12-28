@@ -3,6 +3,7 @@ import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet } from 'lu
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, registrationAdmin, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
+import type { Cancellazione } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -89,6 +90,24 @@ interface Iscrizione {
   nome: string; cognome: string; partecipanti: number; created_at: string;
 }
 
+// Eliminazione voce: per un programma con iscrizione chiede il motivo,
+// che resta nell'archivio ("Annullata per: …"), come nell'app Muse.
+export async function eliminaVoce(sectionId: string, item: Record<string, unknown>): Promise<boolean> {
+  if (sectionId === 'programmi' && item.iscrizione) {
+    const motivo = prompt('Perché vuoi cancellare questo programma?');
+    if (!motivo || !motivo.trim()) return false;
+    await saveOverride(sectionId, String(item.codice), {}, true, {
+      motivo: motivo.trim(),
+      programma_titolo: String(item.attivita ?? ''),
+      programma_data: String(item.data ?? ''),
+    });
+    return true;
+  }
+  if (!confirm('Eliminare questa voce?')) return false;
+  await saveOverride(sectionId, String(item.codice), {}, true);
+  return true;
+}
+
 export default function Admin({ contents, onSaved }: { contents: Contents; onSaved: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -98,6 +117,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [section, setSection] = useState(SECTIONS[0]);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const [iscrizioni, setIscrizioni] = useState<Iscrizione[]>([]);
+  const [cancellazioni, setCancellazioni] = useState<Cancellazione[]>([]);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwMsg, setPwMsg] = useState('');
@@ -168,7 +188,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
 
   const loadIscrizioni = useCallback(async () => {
     if (!supabase || !isAdmin) return;
-    setIscrizioni(await fetchRegistrations<Iscrizione>());
+    const r = await fetchRegistrations<Iscrizione>();
+    setIscrizioni(r.iscrizioni); setCancellazioni(r.cancellazioni);
   }, [isAdmin]);
   useEffect(() => { void loadIscrizioni(); }, [loadIscrizioni]);
 
@@ -334,29 +355,63 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         </section>
       )}
       {view === 'iscritti' && <section className="admin-card"><h3>Elenco iscritti</h3>
-      {iscrizioni.length === 0 && <p className="admin-desc">Nessuna iscrizione.</p>}
-      {iscrizioni.map((i) => (
-        <div key={i.id} className="card">
-          <strong>{i.programma_titolo}</strong> · {i.programma_data}<br />
-          {i.nome} {i.cognome} — {i.partecipanti} partecipanti
-          <div className="contact-actions">
-            <button onClick={async () => {
-              await registrationAdmin('update', { ...i, partecipanti: Math.max(1, i.partecipanti - 1) });
-              void loadIscrizioni();
-            }}>−</button>
-            <button onClick={async () => {
-              await registrationAdmin('update', { ...i, partecipanti: i.partecipanti + 1 });
-              void loadIscrizioni();
-            }}>+</button>
-            <button onClick={async () => {
-              if (confirm('Cancellare questa iscrizione?')) {
-                await registrationAdmin('delete', i);
-                void loadIscrizioni();
-              }
-            }}>Cancella</button>
+      {(() => {
+        const oggi = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+        const gruppi = new Map<string, { titolo: string; data: string; voci: Iscrizione[]; motivo?: string }>();
+        for (const i of iscrizioni) {
+          const k = i.programma_codice || `${i.programma_titolo}|${i.programma_data}`;
+          if (!gruppi.has(k)) gruppi.set(k, { titolo: i.programma_titolo, data: i.programma_data, voci: [] });
+          gruppi.get(k)!.voci.push(i);
+        }
+        for (const c of cancellazioni) {
+          const g = gruppi.get(c.programma_codice)
+            ?? { titolo: c.programma_titolo, data: c.programma_data, voci: [] as Iscrizione[] };
+          g.motivo = c.motivo; gruppi.set(c.programma_codice, g);
+        }
+        const tutti = [...gruppi.entries()].sort((a, b) => a[1].data.localeCompare(b[1].data));
+        const inArrivo = tutti.filter(([, g]) => !g.motivo && g.data >= oggi);
+        const archivio = tutti.filter(([, g]) => g.motivo || g.data < oggi).reverse();
+        const scheda = ([k, g]: [string, { titolo: string; data: string; voci: Iscrizione[]; motivo?: string }], storica: boolean) => (
+          <div key={k} className="card">
+            <strong>{g.titolo}</strong> · {g.data}
+            {g.motivo && <><br />Annullata per: {g.motivo}</>}
+            {g.voci.map((i) => (
+              <div key={i.id}>
+                {i.nome} {i.cognome} — {i.partecipanti} partecipanti
+                {!storica && (
+                  <div className="contact-actions">
+                    <button onClick={async () => {
+                      await registrationAdmin('update', { ...i, partecipanti: Math.max(1, i.partecipanti - 1) });
+                      void loadIscrizioni();
+                    }}>−</button>
+                    <button onClick={async () => {
+                      await registrationAdmin('update', { ...i, partecipanti: i.partecipanti + 1 });
+                      void loadIscrizioni();
+                    }}>+</button>
+                    <button onClick={async () => {
+                      if (confirm('Cancellare questa iscrizione?')) {
+                        await registrationAdmin('delete', i);
+                        void loadIscrizioni();
+                      }
+                    }}>Cancella</button>
+                  </div>
+                )}
+              </div>
+            ))}
+            <div><strong>Totale partecipanti: {g.voci.reduce((t, i) => t + i.partecipanti, 0)}</strong></div>
           </div>
-        </div>
-      ))}</section>}
+        );
+        return (<>
+          {inArrivo.length === 0 && <p className="admin-desc">Nessuna iscrizione in arrivo.</p>}
+          {inArrivo.map((g) => scheda(g, false))}
+          {archivio.length > 0 && <>
+            <h3>Archivio</h3>
+            <p className="admin-desc">Programmi passati o annullati: nomi e numeri restano qui e nella scheda archivio del foglio Google.</p>
+            {archivio.map((g) => scheda(g, true))}
+          </>}
+        </>);
+      })()}
+      </section>}
       {view === 'social' && <section className="admin-card"><h3>Immagine Social da scaricare</h3>
       <p className="admin-desc">Carica un’immagine, massimo 6 MB, qualità originale.</p>
       <input className="admin-file" type="file" accept="image/*" onChange={async (e) => {
@@ -408,10 +463,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <div className="contact-actions">
               <button onClick={() => setEditing({ ...item })}>Modifica</button>
               <button onClick={async () => {
-                if (confirm('Eliminare questa voce?')) {
-                  await saveOverride(section.id, String(item.codice), {}, true);
-                  onSaved();
-                }
+                if (await eliminaVoce(section.id, item)) onSaved();
               }}>Elimina</button>
             </div>
           </div>
@@ -556,10 +608,7 @@ export function AdminActions({ sectionId, item, onEdit, onSaved }: {
     <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
       <button onClick={onEdit}>Modifica</button>
       <button onClick={async () => {
-        if (confirm('Eliminare questa voce?')) {
-          await saveOverride(sectionId, String(item.codice), {}, true);
-          onSaved();
-        }
+        if (await eliminaVoce(sectionId, item)) onSaved();
       }}>Elimina</button>
     </div>
   );

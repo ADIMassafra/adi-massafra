@@ -40,10 +40,11 @@ export async function sheetsWrite(payload) {
 // "non autorizzato" = segreto diverso tra Vercel e Apps Script.
 export async function sheetsProbe() {
   if (!sheetsConfigured()) return { configured: false };
-  const r = await sheetsWrite({ action: "ping-diagnostica" });
+  const r = await sheetsWrite({ action: "ping" });
   return {
     configured: true,
-    secretOk: r.error === "azione sconosciuta",
+    secretOk: r.ok || r.error === "azione sconosciuta",
+    scriptVersion: r.version || 1,
     error: r.error || null,
     status: r.status || null,
   };
