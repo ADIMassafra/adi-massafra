@@ -1,6 +1,8 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+// URL corretto fissato nel codice: su Vercel era stato scritto con una
+// "m" in meno e accesso/recupero password fallivano.
+const url = 'https://ommmagmgxamnaitfvttl.supabase.co';
 const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 
 export const supabase: SupabaseClient | null = url && anon ? createClient(url, anon) : null;

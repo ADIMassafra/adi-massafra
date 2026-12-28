@@ -209,7 +209,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               redirectTo: `${window.location.origin}/?sezione=admin`,
             });
             setMsg(error
-              ? 'Invio non riuscito: riprova tra poco.'
+              ? (error.status === 429
+                ? 'Troppe richieste: aspetta qualche minuto e riprova.'
+                : 'Invio non riuscito: riprova tra poco.')
               : 'Ti abbiamo inviato un’email con il link per impostare una nuova password: controlla anche la posta indesiderata.');
           }}>Password dimenticata?</button>
           <button className="toggle" onClick={async () => {
