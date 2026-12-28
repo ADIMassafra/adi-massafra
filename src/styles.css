@@ -500,7 +500,7 @@ button:disabled{opacity:.6}
 .ebook-swipe img{-webkit-user-drag:none;user-select:none}
 
 /* Puntina straordinario/importante: icona SVG centrata esattamente nel cerchio, più piccola (Ezio, 2026-12-29) */
-.card .pin{box-sizing:border-box;padding:0;line-height:0;color:var(--novita)}
+.card .pin{box-sizing:border-box;padding:0;line-height:0;color:var(--novita);top:50%;transform:translateY(-50%)}
 .card .pin svg{display:block;flex:0 0 auto}
 .detail-plain .pin{display:inline-grid;place-items:center;width:44px;height:44px;border-radius:999px;background:var(--surface);border:1px solid var(--straordinario-border);box-shadow:0 1px 2px rgba(0,0,0,.08);line-height:0;color:var(--novita)}
 .detail-plain .pin svg{display:block}
