@@ -167,8 +167,18 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .chord-seg { display: inline-flex; flex-direction: column; white-space: pre; }
 .chord-seg b { color: var(--gold-dark); font-size: 14px; min-height: 1.1em; }
 
-.dirette-cover { width: 100%; border-radius: 16px; margin-bottom: 14px; }
-.diretta-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; color: var(--muted); }
+.dirette-intro { color: var(--dim); font-size: 1.05rem; line-height: 1.5; margin: 0 0 1rem; }
+.dirette-cover { width: 100%; border-radius: 16px; margin-bottom: 14px; display: block; }
+.dirette-cards { gap: .875rem; }
+.diretta-card { display: flex; align-items: center; gap: 1rem; padding: 1.25rem 1rem; cursor: pointer; }
+.diretta-icon { display: flex; height: 3.5rem; width: 3.5rem; flex-shrink: 0; align-items: center; justify-content: center;
+  border-radius: 999px; background: var(--bg); color: var(--accent); }
+.diretta-icon svg { width: 1.75rem; height: 1.75rem; }
+.diretta-body { flex: 1; min-width: 0; }
+.diretta-title { font-family: Georgia, "Times New Roman", serif; font-size: clamp(1.25rem, 5.5vw, 1.6rem); line-height: 1.2; color: var(--text); }
+.diretta-head { display: flex; align-items: center; gap: 1rem; margin: 1rem 0; }
+.diretta-head h2 { margin: 0; font-family: Georgia, "Times New Roman", serif; }
+.diretta-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; color: var(--muted); }
 .share-btn { width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--gold);
   background: var(--surface); color: var(--gold-dark); display: grid; place-items: center; }
 

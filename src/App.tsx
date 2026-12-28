@@ -759,7 +759,10 @@ function Dirette({ items, isNew, mark }: {
     return (
       <main className="section">
         <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
-        <h2>{open.etichetta}</h2>
+        <div className="diretta-head">
+          <span className="diretta-icon" aria-hidden="true"><MonitorPlay /></span>
+          <h2>{open.etichetta}</h2>
+        </div>
         {id
           ? <iframe className="youtube" title={open.etichetta} allowFullScreen
               src={`https://www.youtube-nocookie.com/embed/${id}?rel=0`}
@@ -773,12 +776,16 @@ function Dirette({ items, isNew, mark }: {
   return (
     <main className="section">
       <h2>Dirette</h2>
+      <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
       {cover && <img className="dirette-cover" src={cover} alt="" />}
-      <div className="cards">
+      <div className="cards dirette-cards">
         {entries.map((d) => (
-          <article key={d.codice} className="card" onClick={() => { mark(d.codice, d.aggiornato); setOpen(d); }}>
-            <div className="card-row"><strong>{d.etichetta}</strong>{d.link && isNew(d.codice, d.aggiornato) && <Pill />}</div>
-            <div className="diretta-foot"><span>Tocca per guardare</span>{shareBtn(d)}</div>
+          <article key={d.codice} className="card diretta-card" onClick={() => { mark(d.codice, d.aggiornato); setOpen(d); }}>
+            <span className="diretta-icon" aria-hidden="true"><MonitorPlay /></span>
+            <div className="diretta-body">
+              <div className="card-row"><strong className="diretta-title">{d.etichetta}</strong>{d.link && isNew(d.codice, d.aggiornato) && <Pill />}</div>
+              <div className="diretta-foot"><span>{d.link ? 'Tocca per guardare' : 'Link non ancora inserito'}</span>{shareBtn(d)}</div>
+            </div>
           </article>
         ))}
       </div>
