@@ -8,6 +8,7 @@ import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
 import { registerParticipation, supabase } from './lib/supabase';
 import Admin from './Admin';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -153,63 +154,65 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
   onRefresh: () => void; refreshing: boolean; isAdmin: boolean;
 }) {
   const { verse, date } = verseOfDay();
-  const menu: { view: View; label: string; sub?: string; icon: string }[] = [
-    { view: 'programmi', label: 'Programmi', icon: '🗓️' },
-    { view: 'comunicazioni', label: 'Comunicazioni', icon: '📣' },
-    { view: 'ebook', label: 'Ebook Classe Biblica', icon: '📚' },
-    { view: 'cantici', label: 'Cantici', sub: 'Testi e accordi', icon: '🎵' },
-    { view: 'dirette', label: 'Dirette', icon: '▶️' },
+  const menu = [
+    { view: 'programmi' as View, label: 'Programmi', sub: 'Appuntamenti e culti', Icon: CalendarDays },
+    { view: 'comunicazioni' as View, label: 'Comunicazioni', sub: 'Avvisi della chiesa', Icon: Megaphone },
+    { view: 'ebook' as View, label: 'Ebook Classe Biblica', sub: "Scegli l'ebook da leggere", Icon: BookOpen },
+    { view: 'cantici' as View, label: 'Cantici', sub: 'Testi e accordi', Icon: Music },
+    { view: 'dirette' as View, label: 'Dirette', sub: 'Culti in diretta su YouTube', Icon: MonitorPlay },
+  ];
+  const small = [
+    { view: 'contatti' as View, label: 'Contatti', Icon: ContactRound },
+    { view: 'social' as View, label: 'Social', Icon: AtSign },
   ];
   return (
     <main className="home">
       <button className="refresh floating" onClick={onRefresh}>{refreshing ? '…' : 'Aggiorna'}</button>
-      <img className="logo" src="/logo.png" alt="ADI Massafra" />
-      <h1>ADI Massafra</h1>
-      <section className="verse">
+      <div className="home-head">
+        <img className="logo" src="/logo.jpg" alt="Logo Adi Massafra: fiamma dorata sopra la Sacra Bibbia aperta" />
+        <h1>ADI Massafra</h1>
+        <p className="home-sub">Programmi, comunicazioni, ebook, cantici, dirette, contatti e social della chiesa</p>
+      </div>
+      <section className="verse" aria-label="Versetto del giorno">
         <img className="verse-bg" src="/bibbia-aperta.jpg" alt="" aria-hidden draggable={false} />
         <div className="verse-veil" aria-hidden />
-        <div className="verse-head">
-          <span>Versetto del giorno</span>
-          <span>{date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+        <div className="verse-inner">
+          <div className="verse-head">
+            <span>Versetto del giorno</span><span aria-hidden>·</span>
+            <span className="verse-date">{date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+          </div>
+          <p className="verse-text">«{verse.testo}»</p>
+          <p className="verse-ref"><strong>{verse.riferimento}</strong> · Riveduta 2020 (R2)</p>
         </div>
-        <p className="verse-text">«{verse.testo}»</p>
-        <p className="verse-ref">{verse.riferimento} · Riveduta 2020 (R2)</p>
       </section>
-      <nav className="menu">
-        {menu.map((m) => (
-          <button key={m.view} className="menu-btn" onClick={() => onGo(m.view)}>
-            <span className="menu-icon">{m.icon}</span>
-            <span className="menu-label">{m.label}{m.sub && <small>{m.sub}</small>}</span>
-            <Badge n={counts[m.view]} />
+      <nav className="menu" aria-label="Sezioni dell'app">
+        {menu.map(({ view, label, sub, Icon }) => (
+          <button key={view} className={`menu-btn${view === 'dirette' ? ' wide' : ''}`} onClick={() => onGo(view)}>
+            <Badge n={counts[view]} />
+            <span className="menu-icon"><Icon aria-hidden /></span>
+            <span className="menu-label">{label}</span>
+            <span className="menu-sub">{sub}</span>
           </button>
         ))}
-        <div className="menu-pair">
-          <button className="menu-btn small" onClick={() => onGo('contatti')}>
-            <span className="menu-icon">👥</span><span className="menu-label">Contatti</span>
-            <Badge n={counts.contatti} />
+        {small.map(({ view, label, Icon }) => (
+          <button key={view} className="menu-btn small" onClick={() => onGo(view)}>
+            <Badge n={counts[view]} />
+            <span className="menu-icon small"><Icon aria-hidden /></span>
+            <span className="menu-label small">{label}</span>
           </button>
-          <button className="menu-btn small" onClick={() => onGo('social')}>
-            <span className="menu-icon">🔗</span><span className="menu-label">Social</span>
-            <Badge n={counts.social} />
-          </button>
-        </div>
-        {isAdmin ? (
-          <button className="menu-btn admin-btn" onClick={() => onGo('admin')}>
-            <span className="menu-icon">⚙️</span><span className="menu-label">Impostazioni</span>
-          </button>
-        ) : (
-          <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso collaboratori</button>
-        )}
+        ))}
       </nav>
-      <a className="footer" href="https://www.google.com/maps/search/?api=1&query=Via+Brindisi+7,+74016+Massafra+TA" target="_blank" rel="noreferrer">
+      {isAdmin ? (
+        <button className="link-btn accesso" onClick={() => onGo('admin')}>Impostazioni</button>
+      ) : (
+        <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso collaboratori</button>
+      )}
+      <a className="footer" href="https://www.google.com/maps/search/?api=1&query=Via+Brindisi+7+74016+Massafra+TA" target="_blank" rel="noreferrer" aria-label="Apri in Google Maps: Via Brindisi 7, 74016 Massafra (TA)">
         <span className="footer-top">
-          <img src="/adi-tutto-evangelo.png" alt="" />
-          <span>
-            <strong>Chiesa Cristiana Evangelica</strong>
-            <small>ASSEMBLEE DI DIO IN ITALIA</small>
-          </span>
+          <img src="/adi-tutto-evangelo.png" alt="ADI — Tutto l'Evangelo" />
+          <span>Chiesa Cristiana Evangelica<br /><strong>ASSEMBLEE DI DIO IN ITALIA</strong></span>
         </span>
-        <span className="footer-addr">📍 Massafra (TA) 74016<br /><span className="via">Via Brindisi n°7</span></span>
+        <span className="footer-addr"><MapPin size={15} aria-hidden /><span>Massafra (TA) 74016<br />Via Brindisi n°7</span></span>
       </a>
     </main>
   );
