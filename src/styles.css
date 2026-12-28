@@ -302,3 +302,34 @@ p,h1,h2,h3{margin:0}
 .form input::placeholder,.form textarea::placeholder{color:var(--dim)}
 .icon-picker button{background:var(--surface);color:var(--text);border-color:var(--border)}
 .icon-picker button.chosen{background:var(--straordinario-bg);color:var(--text);border-color:var(--accent)}
+
+/* Form identico a Muse (Programmi): niente card, schede opzione, pulsanti pieni */
+.muse-form{border:0;background:transparent;padding:0;gap:1.25rem}
+.muse-form h3{font-family:Georgia,"Times New Roman",serif;font-size:1.5rem;font-weight:400;color:var(--text)}
+.muse-form .opt{font-weight:400;color:var(--dim)}
+.field-desc{font-size:.875rem;line-height:1.375;color:var(--dim);font-weight:400}
+.datetime-grid{display:grid;grid-template-columns:1fr;gap:1rem}
+@media(min-width:400px){.datetime-grid{grid-template-columns:1fr 1fr}}
+.icon-field{border:0;padding:0;margin:0;min-width:0}
+.icon-field legend{font-size:.875rem;font-weight:500;color:var(--text);padding:0}
+.icon-field .field-desc{margin-top:.25rem}
+.icon-grid{display:grid;grid-template-columns:1fr 1fr;gap:.5rem;margin-top:.75rem}
+@media(min-width:560px){.icon-grid{grid-template-columns:repeat(3,1fr)}}
+.icon-card{display:flex;align-items:center;gap:.625rem;border:2px solid var(--border);background:var(--surface);border-radius:var(--radius);padding:.625rem .75rem;cursor:pointer;font-size:.875rem;font-weight:600;line-height:1.25;color:var(--text)}
+.icon-card.chosen{border-color:var(--accent);background:var(--straordinario-bg);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.icon-card input{width:1.25rem;height:1.25rem;flex-shrink:0;accent-color:var(--accent);margin:0}
+.icon-emoji{font-size:22px;line-height:1;flex-shrink:0}
+.icon-foot{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .75rem;margin-top:.75rem}
+.icon-foot p{font-size:.875rem;color:var(--dim)}
+.small-btn{display:inline-flex;align-items:center;justify-content:center;gap:.375rem;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:.375rem .75rem;font-size:.875rem;font-weight:500;text-decoration:none}
+.maps-btn{margin-top:.5rem;min-height:2.75rem;padding:.5rem 1rem;font-size:1rem;align-self:flex-start}
+.option-card{display:flex;align-items:center;gap:.75rem;border:1px solid var(--border);background:var(--surface);border-radius:var(--radius);padding:.875rem 1rem;cursor:pointer}
+.option-card.chosen{border:2px solid var(--accent);background:var(--straordinario-bg)}
+.option-card.straordinario.chosen{border-color:var(--straordinario-border)}
+.option-card input{width:1.5rem;height:1.5rem;flex-shrink:0;accent-color:var(--accent);margin:0}
+.option-card.straordinario input{accent-color:var(--novita)}
+.option-card strong{display:block;font-size:1rem;font-weight:600;color:var(--text)}
+.option-card small{display:block;font-size:.875rem;line-height:1.375;color:var(--dim);font-weight:400}
+.save-btn{align-self:flex-start;background:var(--accent);color:var(--on-accent);border:0;border-radius:999px;padding:.75rem 1.25rem;font-size:1rem;font-weight:600}
+.ghost-btn{align-self:flex-start;border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:.625rem 1rem;font-size:1rem;font-weight:500}
+.contact-actions button.primary{background:var(--accent);color:var(--on-accent);border:0}

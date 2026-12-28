@@ -419,3 +419,6 @@ create policy "admin_users: ognuno vede la propria"
 grant select, insert, delete on public.admin_users to authenticated;
 grant select, insert, update, delete on public.contenuti_extra to authenticated;
 grant select, insert, update, delete on public.iscrizioni to authenticated;
+grant all on public.admin_users to service_role;
+grant all on public.contenuti_extra to service_role;
+grant all on public.iscrizioni to service_role;

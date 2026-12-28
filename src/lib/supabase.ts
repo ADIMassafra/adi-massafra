@@ -11,10 +11,24 @@ export const supabaseConfigured = Boolean(supabase);
 export interface Override { sezione: string; codice: string; dati: Record<string, unknown>; eliminato: boolean; aggiornato_il: string; }
 
 export async function fetchOverrides(): Promise<Override[]> {
-  if (!supabase) return [];
-  const { data, error } = await supabase.from('contenuti_extra').select('*');
-  if (error || !data) return [];
-  return data as Override[];
+  const byKey = new Map<string, Override>();
+  const add = (rows: Override[]) => {
+    for (const r of rows) {
+      const k = `${r.sezione}|${r.codice}`;
+      const prev = byKey.get(k);
+      if (!prev || String(r.aggiornato_il) >= String(prev.aggiornato_il)) byKey.set(k, r);
+    }
+  };
+  if (supabase) {
+    const { data, error } = await supabase.from('contenuti_extra').select('*');
+    if (!error && data) add(data as Override[]);
+  }
+  try {
+    const res = await fetch('/api/overrides');
+    const body = await res.json().catch(() => ({})) as { overrides?: Override[] };
+    if (res.ok && Array.isArray(body.overrides)) add(body.overrides);
+  } catch { /* offline: restano gli override del foglio/tabella */ }
+  return [...byKey.values()];
 }
 
 export async function saveOverride(sezione: string, codice: string, dati: Record<string, unknown>, eliminato = false) {

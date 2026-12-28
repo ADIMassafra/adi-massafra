@@ -6,18 +6,23 @@ import { saveOverride, supabase, supabaseConfigured } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
-type Field = { name: string; label: string; type?: 'text' | 'date' | 'time' | 'textarea' | 'checkbox' | 'select' | 'icone'; options?: string[] };
+type Field = { name: string; label: string; type?: 'text' | 'date' | 'time' | 'textarea' | 'checkbox' | 'select' | 'icone'; options?: string[]; desc?: string; placeholder?: string; optional?: string };
 const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<string, unknown>) => string }[] = [
   {
     id: 'programmi', label: 'Programmi',
     fields: [
-      { name: 'data', label: 'Data', type: 'date' }, { name: 'ora', label: 'Ora', type: 'time' },
-      { name: 'attivita', label: 'Attività' }, { name: 'luogo', label: 'Luogo' },
-      { name: 'nota', label: 'Nota', type: 'textarea' },
-      { name: 'icone', label: 'Icone', type: 'icone' },
-      { name: 'straordinario', label: 'Straordinario 📌', type: 'checkbox' },
-      { name: 'iscrizione', label: 'Iscrizione', type: 'checkbox' },
-      { name: 'archivio', label: 'Tieni in archivio', type: 'checkbox' },
+      { name: 'data', label: 'Giorno', type: 'date' }, { name: 'ora', label: 'Ora', type: 'time' },
+      { name: 'attivita', label: 'Attività', placeholder: 'Es. Culto, Classe Biblica, Riunione di preghiera' },
+      { name: 'icone', label: 'Icone', type: 'icone', optional: '(facoltative, anche più di una)',
+        desc: "Toccando un'icona, il suo nome esce in automatico in Attività (più icone, più nomi insieme): puoi sempre modificarlo a piacere. Nell'elenco le icone compariranno accanto al titolo dell'attività, sulla stessa riga." },
+      { name: 'luogo', label: 'Luogo', optional: '(facoltativo)', placeholder: 'Es. Taranto, oppure Via Roma 1, Massafra' },
+      { name: 'nota', label: 'Nota', type: 'textarea', optional: '(facoltativa)', placeholder: 'Dettagli utili per chi partecipa' },
+      { name: 'straordinario', label: 'Programma straordinario', type: 'checkbox',
+        desc: "Nell'elenco avrà sfondo e bordo colorati, per risaltare sugli altri." },
+      { name: 'iscrizione', label: 'Iscrizione', type: 'checkbox',
+        desc: "Per agape, uscite e tutto ciò dove devi sapere chi partecipa: chi legge vede il pulsante «Partecipa» e si iscrive con nome, cognome e numero di partecipanti. L'elenco degli iscritti lo vedete solo tu e i tuoi collaboratori." },
+      { name: 'archivio', label: 'Tieni in archivio', type: 'checkbox',
+        desc: "Passato il giorno, il programma scompare dall'app ma resta in archivio nel foglio Google. Senza spunta, passato il giorno si cancella in automatico anche dal foglio Google." },
     ],
     title: (i) => `${i.data ?? ''} ${i.attivita ?? ''}`,
   },
@@ -380,60 +385,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       </div>
       <button className="primary admin-add" onClick={() => setEditing({})}>Aggiungi</button>
       {editing && (
-        <div className="form editor" ref={editorRef}>
-          <h3>{editing.codice ? 'Modifica' : 'Aggiungi'} — {section.label}</h3>
-          {section.fields.map((f) => (
-            <label key={f.name}>{f.label}
-              {f.type === 'textarea' ? (
-                <textarea rows={5} value={String(editing[f.name] ?? '')}
-                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
-              ) : f.type === 'checkbox' ? (
-                <input type="checkbox" checked={Boolean(editing[f.name])}
-                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.checked })} />
-              ) : f.type === 'select' ? (
-                <select value={String(editing[f.name] ?? '')}
-                  onChange={(e) => {
-                    const tipo = e.target.value;
-                    const nome = tipo.charAt(0).toUpperCase() + tipo.slice(1);
-                    setEditing({ ...editing, tipo, nome: editing.nome && editing.nome !== '' ? editing.nome : nome });
-                  }}>
-                  <option value="">— scegli —</option>
-                  {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
-                </select>
-              ) : f.type === 'icone' ? (
-                <span className="icon-picker">
-                  {ICONS.map((icon) => {
-                    const chosen = Array.isArray(editing.icone) && (editing.icone as string[]).includes(icon.key);
-                    return (
-                      <button key={icon.key} type="button" className={chosen ? 'chosen' : ''}
-                        onClick={() => {
-                          const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
-                          const next = chosen ? cur.filter((k) => k !== icon.key) : [...cur, icon.key];
-                          const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-                          const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-                          setEditing({
-                            ...editing, icone: next,
-                            attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita,
-                          });
-                        }}>{icon.emoji} {icon.nome}</button>
-                    );
-                  })}
-                </span>
-              ) : (
-                <input type={f.type ?? 'text'} value={String(editing[f.name] ?? '')}
-                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
-              )}
-            </label>
-          ))}
-          {section.id === 'programmi' && Boolean(editing.luogo) && (
-            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
-              target="_blank" rel="noreferrer">Anteprima su Google Maps</a>
-          )}
-          <div className="contact-actions">
-            <button className="primary" onClick={() => void save()}>Salva</button>
-            <button onClick={() => setEditing(null)}>Annulla</button>
-          </div>
-        </div>
+        <ContentEditor key={String(editing.codice ?? 'nuovo')} sectionId={section.id} initial={editing}
+          onDone={() => { setEditing(null); setMsg('Salvato.'); onSaved(); }}
+          onCancel={() => setEditing(null)} />
       )}
       {!editing && <>
       <div className="cards">
@@ -483,59 +437,102 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
       onDone();
     } catch (e) { setMsg(e instanceof Error ? e.message : 'Salvataggio non riuscito.'); }
   };
-  return (
-    <div className="form editor" ref={ref}>
-      <h3>{editing.codice ? 'Modifica' : 'Aggiungi'} — {section.label}</h3>
-      {section.fields.map((f) => (
-        <label key={f.name}>{f.label}
-          {f.type === 'textarea' ? (
-            <textarea rows={5} value={String(editing[f.name] ?? '')}
-              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
-          ) : f.type === 'checkbox' ? (
-            <input type="checkbox" checked={Boolean(editing[f.name])}
-              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.checked })} />
-          ) : f.type === 'select' ? (
-            <select value={String(editing[f.name] ?? '')}
-              onChange={(e) => {
-                const tipo = e.target.value;
-                const nome = tipo.charAt(0).toUpperCase() + tipo.slice(1);
-                setEditing({ ...editing, tipo, nome: editing.nome ? editing.nome : nome });
-              }}>
-              <option value="">— scegli —</option>
-              {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
-            </select>
-          ) : f.type === 'icone' ? (
-            <span className="icon-picker">
-              {ICONS.map((icon) => {
-                const chosen = Array.isArray(editing.icone) && (editing.icone as string[]).includes(icon.key);
-                return (
-                  <button key={icon.key} type="button" className={chosen ? 'chosen' : ''}
-                    onClick={() => {
-                      const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
-                      const next = chosen ? cur.filter((k) => k !== icon.key) : [...cur, icon.key];
-                      const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-                      const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-                      setEditing({ ...editing, icone: next,
-                        attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
-                    }}>{icon.emoji} {icon.nome}</button>
-                );
-              })}
-            </span>
-          ) : (
-            <input type={f.type ?? 'text'} value={String(editing[f.name] ?? '')}
-              onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
-          )}
+  const toggleIcon = (key: string) => {
+    const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
+    const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
+    const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+    const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+    setEditing({ ...editing, icone: next,
+      attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
+  };
+  const renderField = (f: Field) => {
+    if (f.type === 'icone') {
+      const chosen = Array.isArray(editing.icone) ? (editing.icone as string[]) : [];
+      return (
+        <fieldset key={f.name} className="icon-field">
+          <legend>{f.label} {f.optional && <span className="opt">{f.optional}</span>}</legend>
+          {f.desc && <p className="field-desc">{f.desc}</p>}
+          <div className="icon-grid">
+            {ICONS.map((icon) => (
+              <label key={icon.key} className={`icon-card${chosen.includes(icon.key) ? ' chosen' : ''}`}>
+                <input type="checkbox" checked={chosen.includes(icon.key)}
+                  onChange={() => toggleIcon(icon.key)} />
+                <span className="icon-emoji" aria-hidden>{icon.emoji}</span>
+                <span>{icon.nome}</span>
+              </label>
+            ))}
+          </div>
+          <div className="icon-foot">
+            <p>{chosen.length === 0 ? 'Nessuna icona scelta' : chosen.length === 1 ? '1 icona scelta' : `${chosen.length} icone scelte`}</p>
+            <button type="button" className="small-btn" onClick={() => {
+              const all = chosen.length === ICONS.length ? [] : ICONS.map((i) => i.key);
+              const auto = all.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+              const prevAuto = chosen.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+              setEditing({ ...editing, icone: all,
+                attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
+            }}>{chosen.length === ICONS.length ? 'Togli tutte' : 'Seleziona tutte'}</button>
+          </div>
+        </fieldset>
+      );
+    }
+    if (f.type === 'checkbox') {
+      const on = Boolean(editing[f.name]);
+      return (
+        <label key={f.name} className={`option-card${on ? ' chosen' : ''}${f.name === 'straordinario' ? ' straordinario' : ''}`}>
+          <input type="checkbox" checked={on}
+            onChange={(e) => setEditing({ ...editing, [f.name]: e.target.checked })} />
+          <span><strong>{f.label}</strong>{f.desc && <small>{f.desc}</small>}</span>
         </label>
-      ))}
-      {section.id === 'programmi' && Boolean(editing.luogo) && (
-        <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
-          target="_blank" rel="noreferrer">Anteprima su Google Maps</a>
-      )}
+      );
+    }
+    return (
+      <label key={f.name}>{f.label} {f.optional && <span className="opt">{f.optional}</span>}
+        {f.type === 'textarea' ? (
+          <textarea rows={3} placeholder={f.placeholder} value={String(editing[f.name] ?? '')}
+            onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+        ) : f.type === 'select' ? (
+          <select value={String(editing[f.name] ?? '')}
+            onChange={(e) => {
+              const tipo = e.target.value;
+              const nome = tipo.charAt(0).toUpperCase() + tipo.slice(1);
+              setEditing({ ...editing, tipo, nome: editing.nome ? editing.nome : nome });
+            }}>
+            <option value="">— scegli —</option>
+            {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
+          </select>
+        ) : (
+          <input type={f.type ?? 'text'} placeholder={f.placeholder} value={String(editing[f.name] ?? '')}
+            onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+        )}
+        {section.id === 'programmi' && f.name === 'luogo' && Boolean(editing.luogo) && (<>
+          <a className="small-btn maps-btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
+            target="_blank" rel="noreferrer">📍 Anteprima su Google Maps</a>
+          <span className="field-desc">Controlla che il punto sia preciso: se non lo è, correggi il luogo qui sopra prima di salvare.</span>
+        </>)}
+      </label>
+    );
+  };
+  const titles: Record<string, [string, string, string]> = {
+    programmi: ['Nuovo programma', 'Modifica programma', 'Salva programma'],
+    comunicazioni: ['Nuova comunicazione', 'Modifica comunicazione', 'Salva comunicazione'],
+    ebook: ['Nuovo ebook', 'Modifica ebook', 'Salva ebook'],
+    cantici: ['Nuovo cantico', 'Modifica cantico', 'Salva cantico'],
+    dirette: ['Nuova diretta', 'Modifica diretta', 'Salva diretta'],
+    contatti: ['Nuovo contatto', 'Modifica contatto', 'Salva contatto'],
+    social: ['Nuovo social', 'Modifica social', 'Salva social'],
+  };
+  const [newTitle, editTitle, saveLabel] = titles[section.id] ?? ['Aggiungi', 'Modifica', 'Salva'];
+  const fields = section.fields;
+  const dateTime = section.id === 'programmi' ? fields.slice(0, 2) : [];
+  const rest = section.id === 'programmi' ? fields.slice(2) : fields;
+  return (
+    <div className="form editor muse-form" ref={ref}>
+      <h3>{editing.codice ? editTitle : newTitle}</h3>
+      {dateTime.length > 0 && <div className="datetime-grid">{dateTime.map(renderField)}</div>}
+      {rest.map(renderField)}
       {msg && <p className="error">{msg}</p>}
-      <div className="contact-actions">
-        <button className="primary" onClick={() => void save()}>Salva</button>
-        <button onClick={onCancel}>Annulla</button>
-      </div>
+      <button className="primary save-btn" onClick={() => void save()}>{saveLabel}</button>
+      <button className="ghost-btn" onClick={onCancel}>Annulla</button>
     </div>
   );
 }
