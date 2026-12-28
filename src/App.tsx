@@ -9,11 +9,13 @@ import { verseOfDay } from './lib/verses';
 import { registerParticipation, saveOverride, supabase } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor } from './Admin';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw, Eye, EyeOff } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
 const todayRome = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const fmtDateShort = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
 // Punto zero dichiarato da Ezio il 2026-12-28: al primo caricamento
@@ -165,7 +167,8 @@ export default function App() {
       {view === 'admin' && <Admin contents={contents} onSaved={() => void load()} />}
 
       {isAdmin && (
-        <button className="preview-pill" onClick={() => setPreview((p) => !p)}>
+        <button className={`preview-pill ${preview ? 'exit' : ''}`} onClick={() => setPreview((p) => !p)}>
+          {preview ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
           {preview ? 'Esci dall’anteprima' : 'Anteprima lettori'}
         </button>
       )}
@@ -338,6 +341,13 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   const list = mode === 'settimana'
     ? items.filter((p) => p.data >= today && p.data <= weekEnd)
     : items.filter((p) => p.data.startsWith(month) && p.data >= today);
+  const grouped = new Map<string, Programme[]>();
+  for (const p of [...list].sort((a, b) => `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`))) {
+    const g = grouped.get(p.data) ?? []; g.push(p); grouped.set(p.data, g);
+  }
+  const sunday = (() => { const d = new Date(`${today}T12:00:00`); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return d.toISOString().slice(0, 10); })();
+  const monthEnd = (() => { const [yy, mm] = month.split('-').map(Number); return `${month}-${String(new Date(yy, mm, 0).getDate()).padStart(2, '0')}`; })();
+  const capMonth = (() => { const t = new Date(`${month}-01T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); })();
 
   const [y, m] = month.split('-').map(Number);
   const first = new Date(y, m - 1, 1);
@@ -397,7 +407,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
           <strong>{first.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</strong>
           <button onClick={() => moveMonth(1)} aria-label="Mese successivo">›</button>
         </div>
-        <div className="cal-grid cal-dow">{['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((d) => <span key={d}>{d}</span>)}</div>
+        <div className="cal-grid cal-dow">{['LUN', 'MAR', 'MER', 'GIO', 'VEN', 'SAB', 'DOM'].map((d) => <span key={d}>{d}</span>)}</div>
         <div className="cal-grid">
           {Array.from({ length: lead }).map((_, i) => <span key={`x${i}`} />)}
           {Array.from({ length: daysInMonth }).map((_, i) => {
@@ -420,12 +430,19 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
       {isAdmin && <button className="primary add-btn" onClick={() => setEditing({ data: today, ora: '18:30' })}>+ Aggiungi programma</button>}
       <div className="list-head">
         <h2>Programmi in arrivo</h2>
-        <button className="toggle" onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
+        <button className="toggle" aria-pressed={mode === 'mese'} onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
           {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
         </button>
       </div>
-      <div className="cards">
-        {list.map((p) => (
+      <p className="list-range">{mode === 'mese'
+        ? (month === today.slice(0, 7) ? `Mese corrente, da oggi al ${fmtDateShort(monthEnd)}` : `${capMonth}: tutti i programmi del mese selezionato`)
+        : `${weekEnd > sunday ? 'Settimana corrente e prossima' : 'Settimana corrente'}, fino a ${cap(fmtDate(weekEnd))}`}</p>
+      <div className="prog-groups">
+        {[...grouped.entries()].map(([dateKey, dayItems]) => (
+        <section key={dateKey} className="prog-group" aria-label={fmtDate(dateKey)}>
+          <h3 className="prog-date">{dateKey === today ? 'Oggi · ' : ''}{cap(fmtDate(dateKey))}</h3>
+          <div className="cards">
+        {dayItems.map((p) => (
           <article key={p.codice} id={`prog-${p.codice}`}
             className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''}`}
             onClick={() => { mark(p.codice, p.aggiornato); if (p.nota || p.iscrizione) setDetail(p); }}>
@@ -440,11 +457,13 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
                 ? <span className="registered">Iscrizione registrata</span>
                 : <button className="partecipa" onClick={(e) => { e.stopPropagation(); openProgramme(p); }}>Partecipa</button>)}
             </div>
-            <small>{fmtDate(p.data)}</small>
             {p.luogo && <div><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.luogo)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>📍 {p.luogo}</a></div>}
             {isAdmin && <AdminActions sectionId="programmi" item={p as unknown as Record<string, unknown>}
               onEdit={() => setEditing({ ...p })} onSaved={onSaved} />}
           </article>
+        ))}
+          </div>
+        </section>
         ))}
         {list.length === 0 && <p className="empty">Nessun programma in questo periodo.</p>}
       </div>
