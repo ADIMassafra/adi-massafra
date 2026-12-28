@@ -8,6 +8,7 @@ import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
 import { registerParticipation, saveOverride, supabase } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor } from './Admin';
+import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, RefreshCw, Eye, EyeOff, Minus, Plus } from 'lucide-react';
 
@@ -324,13 +325,14 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
   const [month, setMonth] = useState(today.slice(0, 7));
   const [mode, setMode] = useState<'settimana' | 'mese'>('settimana');
   const [detail, setDetail] = useState<Programme | null>(null);
+  const [elenco, setElenco] = useState<Programme | null>(null);
   const [highlight, setHighlight] = useState('');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [registered, setRegistered] = useState<string[]>(() => {
     try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
   });
   const unread = items.filter((p) => isNew(p.codice, p.aggiornato));
-  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : detail ? () => setDetail(null) : null); },[editing,detail,onHeader]);
+  useEffect(()=>{ onHeader(editing ? () => setEditing(null) : elenco ? () => setElenco(null) : detail ? () => setDetail(null) : null); },[editing,elenco,detail,onHeader]);
 
   const weekEnd = useMemo(() => {
     const d = new Date(`${today}T12:00:00`);
@@ -372,6 +374,13 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
 
   if (editing) return <EditorView sectionId="programmi" initial={editing}
     onDone={() => { setEditing(null); setDetail(null); onSaved(); }} onCancel={() => setEditing(null)} />;
+  if (elenco && isAdmin) {
+    return (
+      <main className="section">
+        <ElencoIscritti codice={elenco.codice} titolo={elenco.attivita} data={elenco.data} ora={elenco.ora} />
+      </main>
+    );
+  }
   if (detail) {
     return (
       <main className="section">
@@ -388,7 +397,10 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
           {detail.nota && <p className="note">{detail.nota}</p>}
           {isAdmin && <AdminActions sectionId="programmi" item={detail as unknown as Record<string, unknown>}
             onEdit={() => setEditing({ ...detail })} onSaved={() => { setDetail(null); onSaved(); }} />}
-          {detail.iscrizione && (
+          {detail.iscrizione && isAdmin && (
+            <button className="partecipa elenco-btn" onClick={() => setElenco(detail)}>Elenco iscritti</button>
+          )}
+          {detail.iscrizione && !isAdmin && (
             <Partecipa programme={detail} done={registered.includes(detail.codice)}
               onDone={() => {
                 const next = [...registered, detail.codice];
@@ -465,7 +477,9 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
               <span className="icons">{p.icone.map(iconEmoji).join(' ')}</span>
               {p.nota && <span>📝</span>}
               {isNew(p.codice, p.aggiornato) && <Pill />}
-              {p.iscrizione && (registered.includes(p.codice)
+              {p.iscrizione && (isAdmin
+                ? <button className="partecipa" onClick={(e) => { e.stopPropagation(); mark(p.codice, p.aggiornato); setElenco(p); }}>Elenco iscritti</button>
+                : registered.includes(p.codice)
                 ? <span className="registered">Iscrizione registrata</span>
                 : <button className="partecipa" onClick={(e) => { e.stopPropagation(); openProgramme(p); }}>Partecipa</button>)}
             </div>

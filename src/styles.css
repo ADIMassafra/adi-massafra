@@ -439,3 +439,11 @@ button:disabled{opacity:.6}
 .iscritto-delete,.iscritti-refresh{align-self:flex-start;display:inline-flex;align-items:center;gap:.5rem;border:1px solid var(--border);background:transparent;color:var(--text);border-radius:999px;padding:.625rem 1rem;font-weight:600}
 .iscritti-archive-title{font-family:Georgia,"Times New Roman",serif;font-size:2rem}
 .iscritti-form{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem}
+/* Elenco iscritti: misure screenshot Muse */
+.iscritti-group{gap:.75rem}
+.iscritti-date{font-size:1rem}
+.iscritti-group h3{margin:.25rem 0 0}
+.iscritti-programme{margin:0 0 .5rem}
+.iscritti-total{margin-top:.25rem}
+.iscritti-add{min-height:3.5rem;font-size:1.0625rem;border-radius:999px}
+.elenco-btn{align-self:flex-start;margin-top:.75rem}

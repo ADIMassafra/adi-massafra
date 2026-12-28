@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet, Minus, Plus, Trash2, RefreshCw } from 'lucide-react';
+import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
-import { fetchRegistrations, registerParticipation, registrationAdmin, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
+import { fetchRegistrations, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
+import ElencoIscritti, { type Iscrizione } from './Iscritti';
 import type { Cancellazione } from './lib/supabase';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
@@ -85,11 +86,6 @@ const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<
   },
 ];
 
-interface Iscrizione {
-  id: string; programma_codice: string; programma_titolo: string; programma_data: string;
-  nome: string; cognome: string; partecipanti: number; created_at: string;
-}
-
 // Eliminazione voce: per un programma con iscrizione chiede il motivo,
 // che resta nell'archivio ("Annullata per: …"), come nell'app Muse.
 export async function eliminaVoce(sectionId: string, item: Record<string, unknown>): Promise<boolean> {
@@ -128,7 +124,6 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [nuovaEmail, setNuovaEmail] = useState('');
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
-  const [addingFor, setAddingFor] = useState<string|null>(null);
   const [addNome,setAddNome]=useState(''); const [addCognome,setAddCognome]=useState(''); const [addPeople,setAddPeople]=useState(1); const [addMsg,setAddMsg]=useState(''); const [addBusy,setAddBusy]=useState(false);
   const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli'>('menu');
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
@@ -285,10 +280,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
 
   return (
     <main className="section admin">
-      <section className="admin-card admin-account">
+      {view !== 'iscritti' && <section className="admin-card admin-account">
         <div><strong>{user}</strong><p className="admin-desc">Le modifiche fatte qui vanno nel foglio Google condiviso con l’app Muse: tutt’una.</p></div>
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
-      </section>
+      </section>}
       {msg && <div className="banner">{msg}</div>}
       {view === 'menu' ? (
         <nav className="menu" aria-label="Sezioni delle impostazioni">
@@ -375,50 +370,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         const tutti=[...gruppi.entries()].sort((a,b)=>a[1].data.localeCompare(b[1].data));
         const inArrivo=tutti.filter(([,g])=>!g.motivo&&g.data>=oggi);
         const archivio=tutti.filter(([,g])=>g.motivo||g.data<oggi).reverse();
-        const dataIt=(d:string)=>{const x=new Date(`${d}T12:00:00`); return isNaN(x.getTime())?d:
-          new Intl.DateTimeFormat('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(x)
-          .replace(/^./,c=>c.toUpperCase());};
         const scheda=([k,g]:[string,Gruppo],storica:boolean)=>(
-          <div key={k} className="iscritti-group">
-            <p className="iscritti-date">{dataIt(g.data)}{g.ora?` · ore ${g.ora}`:''}</p>
-            <h3>Elenco iscritti</h3>
-            <p className="iscritti-programme">{g.titolo}</p>
-            {g.motivo&&<p className="iscritti-cancelled">Annullata per: {g.motivo}</p>}
-            <div className="card iscritti-total"><strong>Totale: {g.voci.reduce((t,i)=>t+i.partecipanti,0)} {g.voci.reduce((t,i)=>t+i.partecipanti,0)===1?'persona':'persone'}</strong>
-              <span>{g.voci.length} {g.voci.length===1?'iscrizione':'iscrizioni'}</span></div>
-            {!storica&&addingFor!==k&&<button className="primary iscritti-add" onClick={()=>{setAddingFor(k);setAddNome('');setAddCognome('');setAddPeople(1);setAddMsg('');}}><Plus size={20}/> Aggiungi iscritto</button>}
-            {!storica&&addingFor===k&&<div className="form iscritti-form">
-              <label>Nome<input value={addNome} onChange={e=>setAddNome(e.target.value)} placeholder="Es. Mario" autoComplete="given-name" required/></label>
-              <label>Cognome<input value={addCognome} onChange={e=>setAddCognome(e.target.value)} placeholder="Es. Rossi" autoComplete="family-name" required/></label>
-              <div className="people-field"><span>Numero partecipanti</span><div className="people-selector">
-                <button type="button" aria-label="Una persona in meno" onClick={()=>setAddPeople(c=>Math.max(1,c-1))}><Minus size={20}/></button>
-                <input aria-label="Numero partecipanti" value={addPeople} inputMode="numeric" onChange={e=>setAddPeople(Math.min(50,Math.max(1,Number(e.target.value)||1)))}/>
-                <button type="button" aria-label="Una persona in più" onClick={()=>setAddPeople(c=>Math.min(50,c+1))}><Plus size={20}/></button>
-              </div></div>
-              {addMsg&&<p className="error">{addMsg}</p>}
-              <button className="primary" disabled={addBusy} onClick={async()=>{
-                if(!addNome.trim()){setAddMsg('Inserisci il nome.');return;}
-                if(!addCognome.trim()){setAddMsg('Inserisci il cognome.');return;}
-                setAddBusy(true);setAddMsg('');
-                try{await registerParticipation({programma_codice:k,programma_titolo:g.titolo,programma_data:g.data,nome:addNome.trim(),cognome:addCognome.trim(),partecipanti:addPeople});
-                  setAddingFor(null);await loadIscrizioni();}
-                catch(e){setAddMsg(e instanceof Error?e.message:'Iscrizione non riuscita, riprova.');}
-                finally{setAddBusy(false);}
-              }}>{addBusy?'Registro…':'Conferma partecipazione'}</button>
-              <button className="ghost-btn" onClick={()=>setAddingFor(null)}>Annulla</button>
-            </div>}
-            <div className="cards iscritti-cards">{g.voci.map(i=>(
-              <div key={i.id} className="card iscritto-card">
-                <div className="iscritto-row"><strong>{i.nome} {i.cognome}</strong>
-                  <div className="iscritto-count">
-                    {!storica&&<button aria-label="Una persona in meno" disabled={i.partecipanti<=1} onClick={async()=>{await registrationAdmin('update',{...i,partecipanti:Math.max(1,i.partecipanti-1)});void loadIscrizioni();}}><Minus size={20}/></button>}
-                    <span><strong>{i.partecipanti}</strong> {i.partecipanti===1?'persona':'persone'}</span>
-                    {!storica&&<button aria-label="Una persona in più" onClick={async()=>{await registrationAdmin('update',{...i,partecipanti:i.partecipanti+1});void loadIscrizioni();}}><Plus size={20}/></button>}
-                  </div></div>
-                {!storica&&<button className="iscritto-delete" onClick={async()=>{if(confirm('Cancellare questa iscrizione?')){await registrationAdmin('delete',i);void loadIscrizioni();}}}><Trash2 size={18}/> Cancella</button>}
-              </div>))}</div>
-            {!storica&&<button className="iscritti-refresh" onClick={()=>void loadIscrizioni()}><RefreshCw size={18}/> Aggiorna elenco</button>}
-          </div>);
+          <ElencoIscritti key={k} codice={k} titolo={g.titolo} data={g.data} ora={g.ora}
+            voci={g.voci} motivo={g.motivo} storica={storica} onReload={loadIscrizioni} />);
         return(<>
           {inArrivo.length===0&&<p className="admin-desc">Nessuna iscrizione in arrivo.</p>}
           {inArrivo.map(g=>scheda(g,false))}
