@@ -1,4 +1,4 @@
-// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi. Versione 2: archivio iscrizioni per programma.
+// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi. Versione 3: archivio iscrizioni formattato oro/bronzo, date leggibili.
 // Gira come Ezio. Protetto dal segreto WEBHOOK_SECRET (Proprietà script),
 // lo stesso valore va su Vercel come GOOGLE_SHEETS_WEBHOOK_SECRET.
 var CONTENUTI_ID = '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
@@ -54,7 +54,7 @@ function doPost(e) {
     if (body.action === 'registration-delete') return out(cancellaIscrizione(body));
     if (body.action === 'programme-cancel') return out(annullaProgramma(body));
     if (body.action === 'archive-backfill') return out(ricostruisciArchivio());
-    if (body.action === 'ping') return out({ ok: true, version: 2 });
+    if (body.action === 'ping') return out({ ok: true, version: 3 });
     return out({ ok: false, error: 'azione sconosciuta' });
   } catch (err) {
     return out({ ok: false, error: String(err && err.message || err) });
@@ -126,15 +126,15 @@ function scriviIscrizione(body) {
   var iscrizioni = ss.getSheetByName('Iscrizioni');
   if (iscrizioni && !trovaRiga(iscrizioni, body.id)) {
     iscrizioni.appendRow([
-      body.id, body.programma_codice, body.programma_titolo, body.programma_data,
-      nomeCognome, body.partecipanti, iscrittoIl, 'Iscritto', ''
+      body.id, body.programma_codice, body.programma_titolo, dataLeggibile(body.programma_data),
+      nomeCognome, body.partecipanti, dataOraLeggibile(iscrittoIl), 'Iscritto', ''
     ]);
   }
   var iscritti = ss.getSheetByName('Iscritti');
   if (iscritti && !dataPassata(body.programma_data)) {
     iscritti.appendRow([
-      body.programma_titolo, body.programma_data, nomeCognome,
-      body.partecipanti, iscrittoIl
+      body.programma_titolo, dataLeggibile(body.programma_data), nomeCognome,
+      body.partecipanti, dataOraLeggibile(iscrittoIl)
     ]);
   }
   // Archivio storico per programma, come nell'app Muse: scheda
@@ -142,6 +142,7 @@ function scriviIscrizione(body) {
   scriviArchivio(ss, body.programma_titolo, body.programma_data,
     body.id, nomeCognome, body.partecipanti, iscrittoIl);
   pulisciIscritti(ss);
+  formattaFogliIscrizioni(ss);
   return { ok: true };
 }
 
@@ -191,6 +192,87 @@ function aggiornaIscritti(ss, body, cancella) {
 }
 
 
+
+// ---------- Formattazione oro/bronzo, come gli altri fogli ----------
+function dataLeggibile(v) {
+  var iso = dataISO(v);
+  return iso ? iso.slice(8, 10) + '/' + iso.slice(5, 7) + '/' + iso.slice(0, 4) : String(v || '');
+}
+function dataOraLeggibile(v) {
+  var d = (v instanceof Date) ? v : new Date(v);
+  if (!isNaN(d.getTime()) && String(v).indexOf('T') >= 0)
+    return Utilities.formatDate(d, 'Europe/Rome', 'dd/MM/yyyy HH:mm');
+  return String(v || '');
+}
+var COL = { bronzo: '#7a5510', oro: '#d4af37', crema: '#fbf3df',
+  bianco: '#fffdf7', inchiostro: '#3d2c12', totale: '#f3e2ae', bordo: '#e3d3ae' };
+function stileIntestazione(sheet, row, cols) {
+  sheet.getRange(row, 1, 1, cols).setBackground(COL.bronzo).setFontColor('#ffffff')
+    .setFontWeight('bold').setFontSize(12).setFontFamily('Arial')
+    .setHorizontalAlignment('center').setVerticalAlignment('middle').setWrap(true)
+    .setBorder(null, null, true, null, null, null, COL.oro, SpreadsheetApp.BorderStyle.SOLID_THICK);
+  sheet.setRowHeight(row, 32);
+}
+function stileCorpo(sheet, start, cols, allineamenti) {
+  var rows = 200;
+  var range = sheet.getRange(start, 1, rows, cols);
+  range.setBackground(COL.bianco).setFontColor(COL.inchiostro).setFontSize(11)
+    .setFontFamily('Arial').setVerticalAlignment('middle').setWrap(true)
+    .setBorder(true, true, true, true, true, true, COL.bordo, SpreadsheetApp.BorderStyle.SOLID);
+  allineamenti.forEach(function (a, i) {
+    if (a) sheet.getRange(start, i + 1, rows, 1).setHorizontalAlignment(a);
+  });
+  sheet.setRowHeights(start, rows, 24);
+}
+function formattaArchivio(arch) {
+  var sheet = arch.sheet;
+  sheet.setTabColor(COL.bronzo);
+  sheet.setFrozenRows(2);
+  try { sheet.setHiddenGridlines(true); } catch (e) {}
+  [300, 210, 210].forEach(function (w, i) { sheet.setColumnWidth(i + 1, w); });
+  sheet.hideColumns(arch.colCodice); // codice tecnico: resta, ma non si vede
+  var titolo = sheet.getRange(1, 1);
+  var annullata = String(titolo.getValue()).indexOf('Annullata per:') === 0;
+  try { sheet.getRange(1, 1, 1, 3).merge(); } catch (e) {}
+  sheet.getRange(1, 1, 1, 3)
+    .setBackground(annullata ? '#f3d9d7' : COL.bronzo)
+    .setFontColor(annullata ? '#7a1f1a' : '#ffffff')
+    .setFontWeight('bold').setFontSize(15).setFontFamily('Arial')
+    .setHorizontalAlignment('left').setVerticalAlignment('middle').setWrap(true);
+  sheet.setRowHeight(1, 38);
+  stileIntestazione(sheet, arch.headerRow, 3);
+  stileCorpo(sheet, arch.headerRow + 1, 3, ['left', 'center', 'center']);
+  var totaleRow = rigaTotaleArchivio(arch);
+  if (totaleRow) {
+    sheet.getRange(totaleRow, 1, 1, 3).setBackground(COL.totale)
+      .setFontWeight('bold').setFontSize(12).setFontColor(COL.inchiostro)
+      .setBorder(true, null, true, null, null, null, COL.oro, SpreadsheetApp.BorderStyle.SOLID_THICK);
+    sheet.getRange(totaleRow, 2).setHorizontalAlignment('center').setFontSize(13);
+    sheet.setRowHeight(totaleRow, 30);
+  }
+}
+function formattaFogliIscrizioni(ss) {
+  var iscritti = ss.getSheetByName('Iscritti');
+  if (iscritti) {
+    iscritti.setTabColor(COL.bronzo); iscritti.setFrozenRows(1);
+    try { iscritti.setHiddenGridlines(true); } catch (e) {}
+    [270, 140, 270, 200, 200].forEach(function (w, i) { iscritti.setColumnWidth(i + 1, w); });
+    stileIntestazione(iscritti, 1, 5);
+    stileCorpo(iscritti, 2, 5, ['left', 'center', 'left', 'center', 'center']);
+  }
+  var iscrizioni = ss.getSheetByName('Iscrizioni');
+  if (iscrizioni) {
+    iscrizioni.setTabColor(COL.bronzo); iscrizioni.setFrozenRows(1);
+    try { iscrizioni.setHiddenGridlines(true); } catch (e) {}
+    [40, 40, 270, 140, 270, 200, 200, 140, 300].forEach(function (w, i) {
+      iscrizioni.setColumnWidth(i + 1, w);
+    });
+    iscrizioni.hideColumns(1, 2); // codici tecnici nascosti
+    stileIntestazione(iscrizioni, 1, 9);
+    stileCorpo(iscrizioni, 2, 9, [null, null, 'left', 'center', 'left', 'center', 'center', 'center', 'left']);
+  }
+}
+
 // ---------- Archivio storico iscrizioni (come app Muse) ----------
 function dataISO(v) {
   var s = String(v || '').trim();
@@ -220,7 +302,7 @@ function schedaArchivio(ss, titolo, data, crea) {
   if (!sheet) {
     if (!crea) return null;
     sheet = ss.insertSheet(nome);
-    sheet.getRange(1, 1).setValue(String(titolo || '') + (data ? ' — ' + data : ''));
+    sheet.getRange(1, 1).setValue(String(titolo || '') + (data ? ' — ' + dataLeggibile(data) : ''));
     sheet.getRange(2, 1, 1, 4).setValues([['Nome e cognome', 'Numero partecipanti', 'Iscritto il', 'Codice iscrizione']]);
     sheet.getRange(3, 1, 1, 2).setValues([['Totale partecipanti', 0]]);
     sheet.setFrozenRows(2);
@@ -290,9 +372,10 @@ function scriviArchivio(ss, titolo, data, id, nomeCognome, partecipanti, iscritt
   var totaleRow = rigaTotaleArchivio(arch);
   var row = totaleRow || arch.sheet.getLastRow() + 1;
   if (totaleRow) arch.sheet.insertRowBefore(totaleRow);
-  arch.sheet.getRange(row, 1, 1, 3).setValues([[nomeCognome, partecipanti, iscrittoIl]]);
+  arch.sheet.getRange(row, 1, 1, 3).setValues([[nomeCognome, partecipanti, dataOraLeggibile(iscrittoIl)]]);
   arch.sheet.getRange(row, arch.colCodice).setValue(id || '');
   aggiornaTotaleArchivio(arch);
+  formattaArchivio(arch);
 }
 function aggiornaArchivio(ss, body, cancella) {
   var nomeCognome = (body.nome + ' ' + body.cognome).trim();
@@ -303,6 +386,7 @@ function aggiornaArchivio(ss, body, cancella) {
   if (cancella) arch.sheet.deleteRow(row);
   else arch.sheet.getRange(row, 2).setValue(body.partecipanti);
   aggiornaTotaleArchivio(arch);
+  formattaArchivio(arch);
 }
 // Cancellazione programma con iscrizione: motivo in cima alla scheda
 // archivio, nomi e numeri restano; via da Iscritti (elenco corrente).
@@ -311,6 +395,7 @@ function annullaProgramma(body) {
   var arch = schedaArchivio(ss, body.programma_titolo, body.programma_data, true);
   arch.sheet.getRange(1, 1).setValue('Annullata per: ' + String(body.motivo || '').trim());
   aggiornaTotaleArchivio(arch);
+  formattaArchivio(arch);
   var iscrizioni = ss.getSheetByName('Iscrizioni');
   if (iscrizioni && iscrizioni.getLastRow() >= 2) {
     var headers = intestazioni(iscrizioni);
@@ -362,5 +447,6 @@ function ricostruisciArchivio() {
     });
   }
   pulisciIscritti(ss);
+  formattaFogliIscrizioni(ss);
   return { ok: true, archivio: create };
 }
