@@ -125,6 +125,9 @@ export default function App() {
   };
   const showAdmin = isAdmin && !preview;
   const [headerBack, setHeaderBack] = useState<(() => void) | null>(null);
+  // Wrap the setter: passing a callback straight to setHeaderBack would make
+  // React invoke it as a state updater, closing the detail immediately.
+  const setHeader = useCallback((f: (() => void) | null) => setHeaderBack(() => f), []);
   const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
   const go = (v: View) => { setHeaderBack(null); setView(v); window.scrollTo(0, 0); };
 
@@ -145,15 +148,15 @@ export default function App() {
           isAdmin={showAdmin} />
       )}
       {view === 'programmi' && (
-        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeaderBack} />
+        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} />
       )}
       {view === 'comunicazioni' && (
-        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeaderBack} />
+        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeader} />
       )}
-      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
-      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} onHeader={setHeaderBack} />}
-      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
-      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeaderBack} />}
+      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeader} />}
+      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} onHeader={setHeader} />}
+      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeader} />}
+      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeader} />}
       {view === 'social' && (
         <SocialSection items={contents.social} immagine={contents.immagineSocial}
           immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark} />
