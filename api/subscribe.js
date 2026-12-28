@@ -11,6 +11,11 @@ export default async function handler(req, res) {
       serviceKeyType: (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("sb_secret_") ? "secret" : (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("sb_publishable_") ? "publishable" : (process.env.SUPABASE_SERVICE_ROLE_KEY || "").startsWith("eyJ") ? "legacy" : "altro",
     };
     try {
+      const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
+      const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
+      const probe = await fetch(`${url}/rest/v1/push_subscriptions?select=id&limit=1`, { headers: { apikey: key } });
+      config.probeStatus = probe.status;
+      config.probeBody = (await probe.text()).slice(0, 200);
       const sb = adminClient();
       const { error } = await sb.from("push_subscriptions").select("id", { count: "exact", head: true });
       if (error) throw error;
