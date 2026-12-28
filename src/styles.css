@@ -286,9 +286,6 @@ p,h1,h2,h3{margin:0}
 .admin .cards{margin-top:0}
 .admin .editor{background:var(--bg);border-color:var(--border)}
 @media(max-width:380px){.admin-sections{grid-template-columns:1fr}}
-.admin-menu{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}
-.admin-menu button{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1.1rem .75rem;display:flex;flex-direction:column;align-items:center;gap:.35rem;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.04)}
-.admin-menu strong{font-family:Georgia,serif;font-size:1.1rem;line-height:1.25}
-.admin-menu span{color:var(--dim);font-size:.85rem;line-height:1.35}
+/* Menù Impostazioni: stessi riquadri della home (.menu/.menu-btn), solo senza il margine superiore */
+.admin .menu{margin-top:0}
 .admin-back{align-self:flex-start;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:999px;padding:.45rem 1rem;font-weight:600}
-@media(max-width:380px){.admin-menu{grid-template-columns:1fr}}

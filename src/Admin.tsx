@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { saveOverride, supabase, supabaseConfigured } from './lib/supabase';
@@ -261,12 +262,21 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       </section>
       {msg && <div className="banner">{msg}</div>}
       {view === 'menu' ? (
-        <nav className="admin-menu">
-          <button onClick={() => setView('password')}><strong>Cambia password</strong><span>Password del tuo account</span></button>
-          {isOwner && <button onClick={() => setView('collaboratori')}><strong>Collaboratori autorizzati</strong><span>Autorizza o revoca</span></button>}
-          <button onClick={() => setView('iscritti')}><strong>Elenco iscritti</strong><span>Agape e uscite</span></button>
-          <button onClick={() => setView('social')}><strong>Immagine Social</strong><span>Immagine da scaricare</span></button>
-          <button onClick={() => setView('contenuti')}><strong>Contenuti</strong><span>Programmi, comunicazioni e altro</span></button>
+        <nav className="menu" aria-label="Sezioni delle impostazioni">
+          {[
+            { view: 'password' as const, label: 'Cambia password', sub: 'Password del tuo account', Icon: KeyRound },
+            ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
+            { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
+            { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
+            { view: 'contenuti' as const, label: 'Contenuti', sub: 'Programmi, comunicazioni e altro', Icon: LayoutGrid },
+          ].map(({ view: v, label, sub, Icon }, i, arr) => (
+            <button key={v} className={`menu-btn${i === arr.length - 1 && arr.length % 2 === 1 ? ' wide' : ''}`}
+              onClick={() => setView(v)}>
+              <span className="menu-icon"><Icon aria-hidden /></span>
+              <span className="menu-label">{label}</span>
+              <span className="menu-sub">{sub}</span>
+            </button>
+          ))}
         </nav>
       ) : (
         <button className="admin-back" onClick={() => setView('menu')}>← Impostazioni</button>
