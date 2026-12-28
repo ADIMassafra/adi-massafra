@@ -593,7 +593,9 @@ function ChordLine({ line, semis }: { line: string; semis: number }) {
 
 // Only the SHA-256 hash of the Musicisti password is stored, never the password itself.
 const MUSICISTI_PASSWORD_HASH = '80c449a38c222d3f9303bfb98f77782ed07b471dad368a9bd6fcbca3719761ef';
-const MUSICISTI_STORAGE_KEY = 'adi-musicisti-sbloccato';
+// Unlock lasts only for this app session: closing/reopening asks again.
+let musicistiSessionUnlocked = false;
+try { localStorage.removeItem('adi-musicisti-sbloccato'); } catch { /* storage unavailable */ }
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -609,7 +611,7 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
     setBusy(true); setMsg('');
     try {
       if ((await sha256Hex(password)) === MUSICISTI_PASSWORD_HASH) {
-        try { localStorage.setItem(MUSICISTI_STORAGE_KEY, MUSICISTI_PASSWORD_HASH); } catch { /* storage unavailable */ }
+        musicistiSessionUnlocked = true;
         onUnlock();
       } else {
         setMsg('Password errata. Riprova.');
@@ -622,7 +624,7 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
     <div className="musicisti-gate">
       <p className="musicisti-gate-title">🔒 Sezione riservata ai musicisti</p>
       <p>Inserisci la password per vedere gli accordi e usare la trasposizione.
-        Su questo dispositivo non verrà chiesta di nuovo.</p>
+        Verrà chiesta di nuovo alla prossima apertura dell’app.</p>
       <form className="form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <label>Password
           <input type="password" autoComplete="current-password" value={password}
@@ -646,11 +648,8 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   const [open, setOpen] = useState<Hymn | null>(null);
   const [mode, setMode] = useState<'testo' | 'musicisti'>('testo');
   const [semis, setSemis] = useState(0);
-  const [musicistiUnlocked, setMusicistiUnlocked] = useState(() => {
-    try { return localStorage.getItem(MUSICISTI_STORAGE_KEY) === MUSICISTI_PASSWORD_HASH; }
-    catch { return false; }
-  });
-  const canSeeMusicisti = isAdmin || musicistiUnlocked;
+  const [musicistiUnlocked, setMusicistiUnlocked] = useState(musicistiSessionUnlocked);
+  const canSeeMusicisti = musicistiUnlocked;
   useEffect(()=>{ onHeader(open ? () => setOpen(null) : (folder||query) ? () => { setFolder(null); setQuery(''); } : null); },[open,folder,query,onHeader]);
   const folders = useMemo(() => [...new Set(items.map((h) => h.cartella || 'Inni di Lode'))], [items]);
   const searching = query.trim().length > 0;
