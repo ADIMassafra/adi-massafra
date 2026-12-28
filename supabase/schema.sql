@@ -1,0 +1,385 @@
+-- =====================================================================
+-- ADI Massafra — Schema Supabase per l'app web esterna
+-- =====================================================================
+-- Come usarlo:
+--   1. Apri Supabase → SQL Editor → New query
+--   2. Incolla tutto questo file
+--   3. Premi "Run"
+--
+-- Lo script può essere rieseguito senza danni: non cancella i dati
+-- già presenti.
+--
+-- Tabelle create:
+--   - admin_users    : le email degli admin (Ezio e collaboratori)
+--   - iscrizioni     : le iscrizioni ai programmi (agape, uscite, ...)
+--   - contenuti_extra: le modifiche fatte dall'app esterna
+--                      (inserimenti, modifiche e cancellazioni rispetto
+--                      ai contenuti letti dal foglio Google)
+--
+-- Inoltre crea lo spazio di archiviazione (bucket) "social" per
+-- l'immagine scaricabile della sezione Social.
+--
+-- Regole di sicurezza (RLS):
+--   - Chiunque (anon) può: iscriversi (INSERT su iscrizioni) e
+--     leggere i contenuti extra (SELECT su contenuti_extra).
+--   - Solo gli admin (email presente in admin_users, confrontata con
+--     l'email dell'utente loggato, auth.jwt()->>'email') possono:
+--     leggere/modificare/cancellare le iscrizioni e
+--     inserire/modificare/cancellare i contenuti extra.
+--   - Il bucket "social" è leggibile da chiunque, ma solo gli admin
+--     possono caricare, modificare o cancellare file.
+-- =====================================================================
+
+-- Estensione per generare gli id univoci (uuid)
+create extension if not exists pgcrypto;
+
+-- ---------------------------------------------------------------------
+-- Tabella: admin_users
+-- Elenco delle email autorizzate come admin.
+-- L'utente va prima creato in Authentication → Users, poi la sua
+-- email va aggiunta qui, per esempio:
+--   insert into public.admin_users (email) values ('tua-email@esempio.it');
+-- ---------------------------------------------------------------------
+create table if not exists public.admin_users (
+  email text primary key
+);
+
+-- ---------------------------------------------------------------------
+-- Tabella: iscrizioni
+-- Una riga per ogni iscrizione a un programma dall'app esterna.
+--   programma_codice: codice del programma a cui ci si iscrive
+--   programma_titolo: titolo del programma (copiato al momento
+--                     dell'iscrizione, così resta leggibile anche se
+--                     il programma cambia)
+--   programma_data  : data del programma
+--   nome / cognome  : chi si iscrive (campi separati, entrambi
+--                     obbligatori nell'app)
+--   partecipanti    : numero totale di partecipanti
+-- ---------------------------------------------------------------------
+create table if not exists public.iscrizioni (
+  id uuid primary key default gen_random_uuid(),
+  programma_codice text,
+  programma_titolo text,
+  programma_data date,
+  nome text,
+  cognome text,
+  partecipanti int,
+  created_at timestamptz default now()
+);
+
+-- ---------------------------------------------------------------------
+-- Tabella: contenuti_extra
+-- Modifiche fatte dall'app esterna rispetto ai contenuti del foglio
+-- Google. Una riga per ogni elemento inserito/modificato/cancellato:
+--   sezione      : la sezione dell'app (es. 'programmi',
+--                  'comunicazioni', 'cantici', 'dirette',
+--                  'contatti', 'social', ...)
+--   codice       : codice univoco dell'elemento dentro la sezione
+--   dati         : tutti i campi dell'elemento, in formato JSON
+--   eliminato    : true se l'elemento è stato cancellato dall'app
+--                  esterna (la riga resta, così la cancellazione
+--                  vale anche per gli elementi che arrivano dal
+--                  foglio Google)
+--   aggiornato_il: quando è stata fatta l'ultima modifica
+-- La coppia (sezione, codice) è univoca: ogni elemento ha una sola
+-- riga, che viene aggiornata a ogni modifica.
+-- ---------------------------------------------------------------------
+create table if not exists public.contenuti_extra (
+  id uuid primary key default gen_random_uuid(),
+  sezione text,
+  codice text,
+  dati jsonb,
+  eliminato boolean default false,
+  aggiornato_il timestamptz default now(),
+  unique (sezione, codice)
+);
+
+-- ---------------------------------------------------------------------
+-- Attivazione della sicurezza a livello di riga (Row Level Security)
+-- Senza le policy qui sotto, nessuno potrebbe leggere o scrivere:
+-- sono le policy a dire chi può fare cosa.
+-- ---------------------------------------------------------------------
+alter table public.admin_users    enable row level security;
+alter table public.iscrizioni     enable row level security;
+alter table public.contenuti_extra enable row level security;
+
+-- =====================================================================
+-- Policy per admin_users
+-- =====================================================================
+-- Un utente loggato può controllare se la propria email è admin
+-- (serve all'app per mostrare o nascondere le Impostazioni).
+drop policy if exists "admin_users: ognuno vede se stesso" on public.admin_users;
+create policy "admin_users: ognuno vede se stesso"
+  on public.admin_users
+  for select
+  to authenticated
+  using (email = auth.jwt()->>'email');
+
+-- Solo chi è già admin può vedere l'intero elenco degli admin.
+drop policy if exists "admin_users: gli admin vedono tutto" on public.admin_users;
+create policy "admin_users: gli admin vedono tutto"
+  on public.admin_users
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo chi è già admin può aggiungere, modificare o togliere admin.
+-- (Il primo admin va aggiunto da SQL Editor, come spiegato nel README:
+--  da lì si opera fuori dalle policy.)
+drop policy if exists "admin_users: gli admin inseriscono" on public.admin_users;
+create policy "admin_users: gli admin inseriscono"
+  on public.admin_users
+  for insert
+  to authenticated
+  with check (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+drop policy if exists "admin_users: gli admin modificano" on public.admin_users;
+create policy "admin_users: gli admin modificano"
+  on public.admin_users
+  for update
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  )
+  with check (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+drop policy if exists "admin_users: gli admin cancellano" on public.admin_users;
+create policy "admin_users: gli admin cancellano"
+  on public.admin_users
+  for delete
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- =====================================================================
+-- Policy per iscrizioni
+-- =====================================================================
+-- Chiunque (anche senza login) può iscriversi: è il pulsante
+-- "Partecipa" che vedono i lettori.
+drop policy if exists "iscrizioni: chiunque può iscriversi" on public.iscrizioni;
+create policy "iscrizioni: chiunque può iscriversi"
+  on public.iscrizioni
+  for insert
+  to anon, authenticated
+  with check (true);
+
+-- Solo gli admin possono vedere l'elenco degli iscritti.
+-- I lettori non possono leggere le iscrizioni di nessuno.
+drop policy if exists "iscrizioni: solo admin leggono" on public.iscrizioni;
+create policy "iscrizioni: solo admin leggono"
+  on public.iscrizioni
+  for select
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono modificare un'iscrizione
+-- (per esempio correggere il numero di partecipanti).
+drop policy if exists "iscrizioni: solo admin modificano" on public.iscrizioni;
+create policy "iscrizioni: solo admin modificano"
+  on public.iscrizioni
+  for update
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  )
+  with check (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono cancellare un'iscrizione.
+drop policy if exists "iscrizioni: solo admin cancellano" on public.iscrizioni;
+create policy "iscrizioni: solo admin cancellano"
+  on public.iscrizioni
+  for delete
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- =====================================================================
+-- Policy per contenuti_extra
+-- =====================================================================
+-- Chiunque (anche senza login) può leggere i contenuti extra:
+-- servono a tutti i lettori per vedere le modifiche fatte
+-- dall'app esterna.
+drop policy if exists "contenuti_extra: lettura pubblica" on public.contenuti_extra;
+create policy "contenuti_extra: lettura pubblica"
+  on public.contenuti_extra
+  for select
+  to anon, authenticated
+  using (true);
+
+-- Solo gli admin possono inserire nuovi contenuti extra.
+drop policy if exists "contenuti_extra: solo admin inseriscono" on public.contenuti_extra;
+create policy "contenuti_extra: solo admin inseriscono"
+  on public.contenuti_extra
+  for insert
+  to authenticated
+  with check (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono modificare i contenuti extra.
+drop policy if exists "contenuti_extra: solo admin modificano" on public.contenuti_extra;
+create policy "contenuti_extra: solo admin modificano"
+  on public.contenuti_extra
+  for update
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  )
+  with check (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono cancellare i contenuti extra.
+-- (In genere l'app non cancella la riga: imposta eliminato = true.
+--  Questa policy serve per la pulizia completa, se mai servisse.)
+drop policy if exists "contenuti_extra: solo admin cancellano" on public.contenuti_extra;
+create policy "contenuti_extra: solo admin cancellano"
+  on public.contenuti_extra
+  for delete
+  to authenticated
+  using (
+    exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- =====================================================================
+-- Storage: bucket "social"
+-- Spazio per l'immagine scaricabile della sezione Social.
+-- Il bucket è pubblico in lettura: chiunque può vedere e scaricare
+-- l'immagine. Solo gli admin possono caricare, modificare o
+-- cancellare file.
+-- =====================================================================
+insert into storage.buckets (id, name, public)
+values ('social', 'social', true)
+on conflict (id) do update set public = true;
+
+-- Lettura pubblica dei file nel bucket "social".
+drop policy if exists "social: lettura pubblica" on storage.objects;
+create policy "social: lettura pubblica"
+  on storage.objects
+  for select
+  to anon, authenticated
+  using (bucket_id = 'social');
+
+-- Solo gli admin possono caricare file nel bucket "social".
+drop policy if exists "social: solo admin caricano" on storage.objects;
+create policy "social: solo admin caricano"
+  on storage.objects
+  for insert
+  to authenticated
+  with check (
+    bucket_id = 'social'
+    and exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono modificare/sostituire file nel bucket "social".
+drop policy if exists "social: solo admin modificano" on storage.objects;
+create policy "social: solo admin modificano"
+  on storage.objects
+  for update
+  to authenticated
+  using (
+    bucket_id = 'social'
+    and exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  )
+  with check (
+    bucket_id = 'social'
+    and exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- Solo gli admin possono cancellare file dal bucket "social".
+drop policy if exists "social: solo admin cancellano" on storage.objects;
+create policy "social: solo admin cancellano"
+  on storage.objects
+  for delete
+  to authenticated
+  using (
+    bucket_id = 'social'
+    and exists (
+      select 1
+      from public.admin_users as a
+      where a.email = auth.jwt()->>'email'
+    )
+  );
+
+-- =====================================================================
+-- Fine. Ora crea l'utente admin:
+--   1. Authentication → Users → Add user (email + password)
+--   2. Esegui: insert into public.admin_users (email)
+--              values ('tua-email@esempio.it');
+-- =====================================================================

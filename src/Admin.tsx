@@ -1,0 +1,300 @@
+import { useCallback, useEffect, useState } from 'react';
+import type { Contents } from './lib/types';
+import { ICONS } from './lib/types';
+import { saveOverride, supabase, supabaseConfigured } from './lib/supabase';
+
+type Field = { name: string; label: string; type?: 'text' | 'date' | 'time' | 'textarea' | 'checkbox' | 'select' | 'icone'; options?: string[] };
+const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<string, unknown>) => string }[] = [
+  {
+    id: 'programmi', label: 'Programmi',
+    fields: [
+      { name: 'data', label: 'Data', type: 'date' }, { name: 'ora', label: 'Ora', type: 'time' },
+      { name: 'attivita', label: 'Attività' }, { name: 'luogo', label: 'Luogo' },
+      { name: 'nota', label: 'Nota', type: 'textarea' },
+      { name: 'icone', label: 'Icone', type: 'icone' },
+      { name: 'straordinario', label: 'Straordinario 📌', type: 'checkbox' },
+      { name: 'iscrizione', label: 'Iscrizione', type: 'checkbox' },
+      { name: 'archivio', label: 'Tieni in archivio', type: 'checkbox' },
+    ],
+    title: (i) => `${i.data ?? ''} ${i.attivita ?? ''}`,
+  },
+  {
+    id: 'comunicazioni', label: 'Comunicazioni',
+    fields: [
+      { name: 'data', label: 'Data', type: 'date' }, { name: 'titolo', label: 'Titolo' },
+      { name: 'testo', label: 'Testo', type: 'textarea' },
+      { name: 'importante', label: 'Importante 📌', type: 'checkbox' },
+      { name: 'dataFine', label: 'Data di fine', type: 'date' },
+      { name: 'oraFine', label: 'Ora di fine', type: 'time' },
+    ],
+    title: (i) => String(i.titolo ?? ''),
+  },
+  {
+    id: 'ebook', label: 'Ebook Classe Biblica',
+    fields: [{ name: 'titolo', label: 'Titolo' }, { name: 'link', label: 'Link Canva (solo visualizzazione)' }],
+    title: (i) => String(i.titolo ?? ''),
+  },
+  {
+    id: 'cantici', label: 'Cantici',
+    fields: [
+      { name: 'numero', label: 'Numero' }, { name: 'titolo', label: 'Titolo' },
+      { name: 'cartella', label: 'Cartella' }, { name: 'testo', label: 'Testo', type: 'textarea' },
+      { name: 'accordi', label: 'Accordi (musicisti)', type: 'textarea' },
+      { name: 'tonalita', label: 'Tonalità' },
+    ],
+    title: (i) => `${i.numero ?? ''}. ${i.titolo ?? ''}`,
+  },
+  {
+    id: 'dirette', label: 'Dirette',
+    fields: [
+      { name: 'etichetta', label: 'Etichetta' }, { name: 'link', label: 'Link YouTube' },
+      { name: 'condivisione', label: 'Consenti condivisione', type: 'checkbox' },
+    ],
+    title: (i) => String(i.etichetta ?? ''),
+  },
+  {
+    id: 'contatti', label: 'Contatti',
+    fields: [
+      { name: 'nome', label: 'Nome' }, { name: 'cognome', label: 'Cognome' },
+      { name: 'ruolo', label: 'Ruolo' }, { name: 'telefono', label: 'Telefono' },
+      { name: 'cellulare', label: 'Cellulare' }, { name: 'email', label: 'Email' },
+      { name: 'indirizzo', label: 'Indirizzo' }, { name: 'sito', label: 'Sito web' },
+      { name: 'canaleWhatsapp', label: 'Canale WhatsApp' }, { name: 'note', label: 'Note', type: 'textarea' },
+    ],
+    title: (i) => `${i.nome ?? ''} ${i.cognome ?? ''}`,
+  },
+  {
+    id: 'social', label: 'Social',
+    fields: [
+      {
+        name: 'tipo', label: 'Social', type: 'select',
+        options: ['facebook', 'instagram', 'youtube', 'whatsapp', 'telegram', 'tiktok', 'x', 'threads', 'messenger', 'spotify', 'altro'],
+      },
+      { name: 'nome', label: 'Nome' }, { name: 'dettaglio', label: 'Dettaglio' }, { name: 'link', label: 'Link' },
+    ],
+    title: (i) => String(i.nome ?? ''),
+  },
+];
+
+interface Iscrizione {
+  id: string; programma_codice: string; programma_titolo: string; programma_data: string;
+  nome: string; cognome: string; partecipanti: number; created_at: string;
+}
+
+export default function Admin({ contents, onSaved }: { contents: Contents; onSaved: () => void }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [user, setUser] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [section, setSection] = useState(SECTIONS[0]);
+  const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
+  const [iscrizioni, setIscrizioni] = useState<Iscrizione[]>([]);
+
+  const refreshAuth = useCallback(async () => {
+    if (!supabase) return;
+    const { data } = await supabase.auth.getUser();
+    setUser(data.user?.email ?? null);
+    if (data.user?.email) {
+      const { data: rows } = await supabase.from('admin_users').select('email').eq('email', data.user.email);
+      setIsAdmin(Boolean(rows?.length));
+    } else setIsAdmin(false);
+  }, []);
+  useEffect(() => { void refreshAuth(); }, [refreshAuth]);
+
+  const loadIscrizioni = useCallback(async () => {
+    if (!supabase || !isAdmin) return;
+    const { data } = await supabase.from('iscrizioni').select('*').order('created_at');
+    setIscrizioni((data as Iscrizione[]) ?? []);
+  }, [isAdmin]);
+  useEffect(() => { void loadIscrizioni(); }, [loadIscrizioni]);
+
+  if (!supabaseConfigured) {
+    return (
+      <main className="section">
+        <h2>Impostazioni</h2>
+        <p className="empty">Supabase non è ancora collegato: segui la guida nel file README del progetto
+          (crea il progetto Supabase, esegui lo schema SQL e imposta le variabili su Vercel).</p>
+      </main>
+    );
+  }
+  if (!user) {
+    return (
+      <main className="section">
+        <h2>Impostazioni</h2>
+        <div className="form">
+          <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
+          <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+          {msg && <p className="error">{msg}</p>}
+          <button className="primary" onClick={async () => {
+            const { error } = await supabase!.auth.signInWithPassword({ email, password });
+            if (error) setMsg('Accesso non riuscito: controlla email e password.');
+            else { setMsg(''); void refreshAuth(); }
+          }}>Accedi</button>
+        </div>
+      </main>
+    );
+  }
+  if (!isAdmin) {
+    return (
+      <main className="section">
+        <h2>Impostazioni</h2>
+        <p className="empty">Sei collegato come {user}, ma questa email non è tra gli amministratori.
+          Aggiungila nella tabella admin_users di Supabase (vedi README).</p>
+        <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
+      </main>
+    );
+  }
+
+  const items = (contents[section.id as keyof Contents] as unknown as Record<string, unknown>[]) ?? [];
+  const save = async () => {
+    if (!editing) return;
+    try {
+      const codice = String(editing.codice || `${section.id}-${Date.now().toString(36)}`);
+      const { codice: _c, aggiornato: _a, predefinito: _p, ...dati } = editing;
+      if (section.id === 'cantici') dati.numero = Number(dati.numero) || 0;
+      if (section.id === 'social' && !dati.nome && dati.tipo) {
+        dati.nome = String(dati.tipo).charAt(0).toUpperCase() + String(dati.tipo).slice(1);
+      }
+      await saveOverride(section.id, codice, dati);
+      setEditing(null); setMsg('Salvato.'); onSaved();
+    } catch (e) { setMsg(e instanceof Error ? e.message : 'Salvataggio non riuscito.'); }
+  };
+
+  return (
+    <main className="section">
+      <h2>Impostazioni</h2>
+      <p><small>Collegato come {user}. Le modifiche fatte qui si vedono in questa app;
+        i contenuti del foglio Google restano sincronizzati con l’app Muse.</small></p>
+      <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
+      {msg && <div className="banner">{msg}</div>}
+
+      <h3>Elenco iscritti</h3>
+      {iscrizioni.length === 0 && <p className="empty">Nessuna iscrizione.</p>}
+      {iscrizioni.map((i) => (
+        <div key={i.id} className="card">
+          <strong>{i.programma_titolo}</strong> · {i.programma_data}<br />
+          {i.nome} {i.cognome} — {i.partecipanti} partecipanti
+          <div className="contact-actions">
+            <button onClick={async () => {
+              await supabase!.from('iscrizioni').update({ partecipanti: Math.max(1, i.partecipanti - 1) }).eq('id', i.id);
+              void loadIscrizioni();
+            }}>−</button>
+            <button onClick={async () => {
+              await supabase!.from('iscrizioni').update({ partecipanti: i.partecipanti + 1 }).eq('id', i.id);
+              void loadIscrizioni();
+            }}>+</button>
+            <button onClick={async () => {
+              if (confirm('Cancellare questa iscrizione?')) {
+                await supabase!.from('iscrizioni').delete().eq('id', i.id);
+                void loadIscrizioni();
+              }
+            }}>Cancella</button>
+          </div>
+        </div>
+      ))}
+
+      <h3>Immagine Social da scaricare</h3>
+      <input type="file" accept="image/*" onChange={async (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (file.size > 6 * 1024 * 1024) { setMsg('Immagine troppo grande: massimo 6 MB, qualità originale.'); return; }
+        const path = `immagine-${Date.now()}-${file.name}`;
+        const { error } = await supabase!.storage.from('social').upload(path, file);
+        if (error) { setMsg('Caricamento non riuscito.'); return; }
+        const { data } = supabase!.storage.from('social').getPublicUrl(path);
+        await saveOverride('immagine-social', 'immagine-social', { url: data.publicUrl });
+        setMsg('Immagine caricata.'); onSaved();
+      }} />
+      {contents.immagineSocial && (
+        <button className="toggle" onClick={async () => {
+          await saveOverride('immagine-social', 'immagine-social', {}, true);
+          setMsg('Immagine rimossa da questa app.'); onSaved();
+        }}>Rimuovi immagine</button>
+      )}
+
+      <h3>Contenuti</h3>
+      <div className="switch wrap">
+        {SECTIONS.map((s) => (
+          <button key={s.id} className={section.id === s.id ? 'active' : ''}
+            onClick={() => { setSection(s); setEditing(null); }}>{s.label}</button>
+        ))}
+      </div>
+      <button className="primary" onClick={() => setEditing({})}>Aggiungi</button>
+      <div className="cards">
+        {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item) => (
+          <div key={String(item.codice)} className="card">
+            <div className="card-row"><strong>{section.title(item)}</strong></div>
+            <div className="contact-actions">
+              <button onClick={() => setEditing({ ...item })}>Modifica</button>
+              <button onClick={async () => {
+                if (confirm('Eliminare questa voce da questa app?')) {
+                  await saveOverride(section.id, String(item.codice), {}, true);
+                  onSaved();
+                }
+              }}>Elimina</button>
+            </div>
+          </div>
+        ))}
+      </div>
+      {section.id === 'cantici' && <p><small>Mostrati i primi 30: per gli altri usa l’app Muse o il foglio Google.</small></p>}
+
+      {editing && (
+        <div className="form editor">
+          <h3>{editing.codice ? 'Modifica' : 'Aggiungi'} — {section.label}</h3>
+          {section.fields.map((f) => (
+            <label key={f.name}>{f.label}
+              {f.type === 'textarea' ? (
+                <textarea rows={5} value={String(editing[f.name] ?? '')}
+                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+              ) : f.type === 'checkbox' ? (
+                <input type="checkbox" checked={Boolean(editing[f.name])}
+                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.checked })} />
+              ) : f.type === 'select' ? (
+                <select value={String(editing[f.name] ?? '')}
+                  onChange={(e) => {
+                    const tipo = e.target.value;
+                    const nome = tipo.charAt(0).toUpperCase() + tipo.slice(1);
+                    setEditing({ ...editing, tipo, nome: editing.nome && editing.nome !== '' ? editing.nome : nome });
+                  }}>
+                  <option value="">— scegli —</option>
+                  {f.options?.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              ) : f.type === 'icone' ? (
+                <span className="icon-picker">
+                  {ICONS.map((icon) => {
+                    const chosen = Array.isArray(editing.icone) && (editing.icone as string[]).includes(icon.key);
+                    return (
+                      <button key={icon.key} type="button" className={chosen ? 'chosen' : ''}
+                        onClick={() => {
+                          const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
+                          const next = chosen ? cur.filter((k) => k !== icon.key) : [...cur, icon.key];
+                          const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+                          const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
+                          setEditing({
+                            ...editing, icone: next,
+                            attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita,
+                          });
+                        }}>{icon.emoji} {icon.nome}</button>
+                    );
+                  })}
+                </span>
+              ) : (
+                <input type={f.type ?? 'text'} value={String(editing[f.name] ?? '')}
+                  onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+              )}
+            </label>
+          ))}
+          {section.id === 'programmi' && Boolean(editing.luogo) && (
+            <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
+              target="_blank" rel="noreferrer">Anteprima su Google Maps</a>
+          )}
+          <div className="contact-actions">
+            <button className="primary" onClick={() => void save()}>Salva</button>
+            <button onClick={() => setEditing(null)}>Annulla</button>
+          </div>
+        </div>
+      )}
+    </main>
+  );
+}

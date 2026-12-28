@@ -1,0 +1,782 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  siFacebook, siInstagram, siYoutube, siWhatsapp, siTelegram, siTiktok,
+  siX, siThreads, siMessenger, siSpotify,
+} from 'simple-icons';
+import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emptyContents, iconEmoji, iconName } from './lib/types';
+import { loadContents } from './lib/sheets';
+import { verseOfDay } from './lib/verses';
+import { registerParticipation, supabase } from './lib/supabase';
+import Admin from './Admin';
+
+type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
+
+const todayRome = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
+const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
+
+function useSeen(contents: Contents, loaded: boolean) {
+  const [seen, setSeen] = useState<Record<string, string>>(() => {
+    try { return JSON.parse(localStorage.getItem('adi-seen') || '{}'); } catch { return {}; }
+  });
+  useEffect(() => { localStorage.setItem('adi-seen', JSON.stringify(seen)); }, [seen]);
+  // First opening: punto zero, no badges.
+  useEffect(() => {
+    if (!loaded || localStorage.getItem('adi-baseline')) return;
+    const base: Record<string, string> = {};
+    const all = [...contents.programmi, ...contents.comunicazioni, ...contents.ebook, ...contents.cantici, ...contents.dirette, ...contents.contatti, ...contents.social];
+    for (const i of all) base[i.codice] = i.aggiornato;
+    if (contents.immagineSocialAggiornato) base['immagine-social'] = contents.immagineSocialAggiornato;
+    localStorage.setItem('adi-baseline', '1');
+    setSeen(base);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded]);
+  const isNew = useCallback((codice: string, aggiornato: string) =>
+    Boolean(aggiornato) && aggiornato !== 'default' && seen[codice] !== aggiornato, [seen]);
+  const mark = useCallback((codice: string, aggiornato: string) =>
+    setSeen((s) => (s[codice] === aggiornato ? s : { ...s, [codice]: aggiornato })), []);
+  return { isNew, mark };
+}
+
+const Badge = ({ n }: { n: number }) => n > 0 ? <span className="badge">Novità - {n}</span> : null;
+const Pill = () => <span className="pill">Novità</span>;
+
+export default function App() {
+  const [view, setView] = useState<View>('home');
+  const [contents, setContents] = useState<Contents>(emptyContents);
+  const [loaded, setLoaded] = useState(false);
+  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [preview, setPreview] = useState(false);
+  const { isNew, mark } = useSeen(contents, loaded);
+  const [, setTick] = useState(0);
+
+  const load = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setContents(await loadContents());
+      setError('');
+    } catch {
+      setError('Contenuti non aggiornati: controlla la connessione e tocca Aggiorna.');
+    } finally {
+      setLoaded(true);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+  // Verse/expiry rollover while the app stays open.
+  useEffect(() => {
+    const t = setInterval(() => setTick((x) => x + 1), 60000);
+    return () => clearInterval(t);
+  }, []);
+  useEffect(() => {
+    const sb = supabase;
+    if (!sb) return;
+    const check = async () => {
+      const { data } = await sb.auth.getUser();
+      if (!data.user?.email) { setIsAdmin(false); return; }
+      const { data: rows } = await sb.from('admin_users').select('email').eq('email', data.user.email);
+      setIsAdmin(Boolean(rows?.length));
+    };
+    void check();
+    const { data: sub } = sb.auth.onAuthStateChange(() => void check());
+    return () => sub.subscription.unsubscribe();
+  }, []);
+
+  const today = todayRome();
+  const programmiVisibili = contents.programmi.filter((p) => p.data >= today);
+  const comunicazioniVisibili = contents.comunicazioni.filter((n) => {
+    if (!n.dataFine) return true;
+    if (n.dataFine > today) return true;
+    if (n.dataFine < today) return false;
+    if (!n.oraFine) return true;
+    const now = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date());
+    return now <= n.oraFine;
+  });
+  const counts = {
+    programmi: programmiVisibili.filter((p) => isNew(p.codice, p.aggiornato)).length,
+    comunicazioni: comunicazioniVisibili.filter((n) => isNew(n.codice, n.aggiornato)).length,
+    ebook: contents.ebook.filter((e) => isNew(e.codice, e.aggiornato)).length,
+    cantici: contents.cantici.filter((h) => isNew(h.codice, h.aggiornato)).length,
+    dirette: contents.dirette.filter((d) => d.link && isNew(d.codice, d.aggiornato)).length,
+    contatti: contents.contatti.filter((c) => isNew(c.codice, c.aggiornato)).length,
+    social: contents.social.filter((s) => isNew(s.codice, s.aggiornato)).length
+      + (contents.immagineSocial && isNew('immagine-social', contents.immagineSocialAggiornato) ? 1 : 0),
+  };
+  const showAdmin = isAdmin && !preview;
+  const go = (v: View) => { setView(v); window.scrollTo(0, 0); };
+
+  return (
+    <div className="app">
+      {view !== 'home' && (
+        <header className="topbar">
+          <button className="back" onClick={() => go('home')}>‹ Menù</button>
+          <span className="topbar-title">ADI Massafra</span>
+          <button className="refresh" onClick={() => void load()}>{refreshing ? '…' : 'Aggiorna'}</button>
+        </header>
+      )}
+      {error && <div className="error">{error}</div>}
+      {!loaded && <p className="loading">Caricamento…</p>}
+
+      {view === 'home' && (
+        <Home counts={counts} onGo={go} onRefresh={() => void load()} refreshing={refreshing}
+          isAdmin={showAdmin} />
+      )}
+      {view === 'programmi' && (
+        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} />
+      )}
+      {view === 'comunicazioni' && (
+        <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} />
+      )}
+      {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} />}
+      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} />}
+      {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} />}
+      {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} />}
+      {view === 'social' && (
+        <SocialSection items={contents.social} immagine={contents.immagineSocial}
+          immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark} />
+      )}
+      {view === 'admin' && <Admin contents={contents} onSaved={() => void load()} />}
+
+      {isAdmin && (
+        <button className="preview-pill" onClick={() => setPreview((p) => !p)}>
+          {preview ? 'Esci dall’anteprima' : 'Anteprima lettori'}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
+  counts: Record<string, number>; onGo: (v: View) => void;
+  onRefresh: () => void; refreshing: boolean; isAdmin: boolean;
+}) {
+  const { verse, date } = verseOfDay();
+  const menu: { view: View; label: string; sub?: string; icon: string }[] = [
+    { view: 'programmi', label: 'Programmi', icon: '🗓️' },
+    { view: 'comunicazioni', label: 'Comunicazioni', icon: '📣' },
+    { view: 'ebook', label: 'Ebook Classe Biblica', icon: '📚' },
+    { view: 'cantici', label: 'Cantici', sub: 'Testi e accordi', icon: '🎵' },
+    { view: 'dirette', label: 'Dirette', icon: '▶️' },
+  ];
+  return (
+    <main className="home">
+      <button className="refresh floating" onClick={onRefresh}>{refreshing ? '…' : 'Aggiorna'}</button>
+      <img className="logo" src="/logo.png" alt="ADI Massafra" />
+      <h1>ADI Massafra</h1>
+      <section className="verse">
+        <div className="verse-head">
+          <span>Versetto del giorno</span>
+          <span>{date.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}</span>
+        </div>
+        <p className="verse-text">«{verse.testo}»</p>
+        <p className="verse-ref">{verse.riferimento} · Riveduta 2020 (R2)</p>
+      </section>
+      <nav className="menu">
+        {menu.map((m) => (
+          <button key={m.view} className="menu-btn" onClick={() => onGo(m.view)}>
+            <span className="menu-icon">{m.icon}</span>
+            <span className="menu-label">{m.label}{m.sub && <small>{m.sub}</small>}</span>
+            <Badge n={counts[m.view]} />
+          </button>
+        ))}
+        <div className="menu-pair">
+          <button className="menu-btn small" onClick={() => onGo('contatti')}>
+            <span className="menu-icon">👥</span><span className="menu-label">Contatti</span>
+            <Badge n={counts.contatti} />
+          </button>
+          <button className="menu-btn small" onClick={() => onGo('social')}>
+            <span className="menu-icon">🔗</span><span className="menu-label">Social</span>
+            <Badge n={counts.social} />
+          </button>
+        </div>
+        {isAdmin ? (
+          <button className="menu-btn admin-btn" onClick={() => onGo('admin')}>
+            <span className="menu-icon">⚙️</span><span className="menu-label">Impostazioni</span>
+          </button>
+        ) : (
+          <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso collaboratori</button>
+        )}
+      </nav>
+      <a className="footer" href="https://www.google.com/maps/search/?api=1&query=Via+Brindisi+7,+74016+Massafra+TA" target="_blank" rel="noreferrer">
+        <span className="footer-top">
+          <img src="/adi-tutto-evangelo.png" alt="" />
+          <span>
+            <strong>Chiesa Cristiana Evangelica</strong>
+            <small>ASSEMBLEE DI DIO IN ITALIA</small>
+          </span>
+        </span>
+        <span className="footer-addr">📍 Massafra (TA) 74016<br /><span className="via">Via Brindisi n°7</span></span>
+      </a>
+    </main>
+  );
+}
+
+function Programmi({ items, isNew, mark, today }: {
+  items: Programme[]; isNew: (c: string, a: string) => boolean;
+  mark: (c: string, a: string) => void; today: string;
+}) {
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [mode, setMode] = useState<'settimana' | 'mese'>('settimana');
+  const [detail, setDetail] = useState<Programme | null>(null);
+  const [highlight, setHighlight] = useState('');
+  const [registered, setRegistered] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem('adi-iscrizioni') || '[]'); } catch { return []; }
+  });
+  const unread = items.filter((p) => isNew(p.codice, p.aggiornato));
+
+  const weekEnd = useMemo(() => {
+    const d = new Date(`${today}T12:00:00`);
+    const dow = d.getDay();
+    d.setDate(d.getDate() + ((7 - dow) % 7) + (dow === 6 || dow === 0 ? 7 : 0));
+    return d.toISOString().slice(0, 10);
+  }, [today]);
+
+  const list = mode === 'settimana'
+    ? items.filter((p) => p.data >= today && p.data <= weekEnd)
+    : items.filter((p) => p.data.startsWith(month) && p.data >= today);
+
+  const [y, m] = month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const lead = (first.getDay() + 6) % 7;
+  const moveMonth = (delta: number) => {
+    const d = new Date(y, m - 1 + delta, 1);
+    setMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  };
+  const openProgramme = (p: Programme) => { mark(p.codice, p.aggiornato); setDetail(p); };
+  const jumpUnread = () => {
+    const p = unread[0];
+    if (!p) return;
+    setMonth(p.data.slice(0, 7)); setMode('mese'); setHighlight(p.codice);
+    mark(p.codice, p.aggiornato);
+    setTimeout(() => document.getElementById(`prog-${p.codice}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+  };
+
+  if (detail) {
+    return (
+      <main className="section">
+        <button className="back" onClick={() => setDetail(null)}>‹ Indietro</button>
+        <article className={`card detail ${detail.straordinario ? 'pinned' : ''}`}>
+          {detail.straordinario && <span className="pin">📌</span>}
+          <h2>{detail.attivita}</h2>
+          <p className="when">🕐 {detail.ora} · {fmtDate(detail.data)}</p>
+          {detail.icone.length > 0 && (
+            <p className="icon-names">{detail.icone.map((k) => `${iconEmoji(k)} ${iconName(k)}`).join('  ')}</p>
+          )}
+          {detail.luogo && (
+            <p><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(detail.luogo)}`} target="_blank" rel="noreferrer">📍 {detail.luogo}</a></p>
+          )}
+          {detail.nota && <p className="note">{detail.nota}</p>}
+          {detail.iscrizione && (
+            <Partecipa programme={detail} done={registered.includes(detail.codice)}
+              onDone={() => {
+                const next = [...registered, detail.codice];
+                setRegistered(next); localStorage.setItem('adi-iscrizioni', JSON.stringify(next));
+              }} />
+          )}
+        </article>
+      </main>
+    );
+  }
+
+  return (
+    <main className="section">
+      <div className="section-head">
+        <h2>Programmi</h2>
+        {unread.length > 0 && <button className="badge badge-btn" onClick={jumpUnread}>Novità - {unread.length}</button>}
+      </div>
+      <div className="calendar">
+        <div className="cal-head">
+          <button onClick={() => moveMonth(-1)} aria-label="Mese precedente">‹</button>
+          <strong>{first.toLocaleDateString('it-IT', { month: 'long', year: 'numeric' })}</strong>
+          <button onClick={() => moveMonth(1)} aria-label="Mese successivo">›</button>
+        </div>
+        <div className="cal-grid cal-dow">{['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'].map((d) => <span key={d}>{d}</span>)}</div>
+        <div className="cal-grid">
+          {Array.from({ length: lead }).map((_, i) => <span key={`x${i}`} />)}
+          {Array.from({ length: daysInMonth }).map((_, i) => {
+            const data = `${month}-${String(i + 1).padStart(2, '0')}`;
+            const dayItems = items.filter((p) => p.data === data);
+            const hasUnread = dayItems.some((p) => isNew(p.codice, p.aggiornato));
+            const straordinario = dayItems.some((p) => p.straordinario);
+            return (
+              <button key={data} disabled={!dayItems.length}
+                className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''}`}
+                onClick={() => { dayItems.forEach((p) => mark(p.codice, p.aggiornato)); setMode('mese'); if (dayItems[0]) openProgramme(dayItems[0]); }}>
+                <span>{i + 1}</span>
+                {dayItems.length > 0 && <small>{dayItems[0].icone[0] ? iconEmoji(dayItems[0].icone[0]) : '•'}</small>}
+                {hasUnread && <i className="red-dot" />}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      <button className="toggle" onClick={() => setMode(mode === 'settimana' ? 'mese' : 'settimana')}>
+        {mode === 'settimana' ? 'Mostra mese' : 'Mostra settimana'}
+      </button>
+      <div className="cards">
+        {list.map((p) => (
+          <article key={p.codice} id={`prog-${p.codice}`}
+            className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''}`}
+            onClick={() => { mark(p.codice, p.aggiornato); if (p.nota || p.iscrizione) setDetail(p); }}>
+            {p.straordinario && <span className="pin">📌</span>}
+            <div className="card-row">
+              <span className="when">🕐 {p.ora}</span>
+              <strong>{p.attivita}</strong>
+              <span className="icons">{p.icone.map(iconEmoji).join(' ')}</span>
+              {p.nota && <span>📝</span>}
+              {isNew(p.codice, p.aggiornato) && <Pill />}
+              {p.iscrizione && (registered.includes(p.codice)
+                ? <span className="registered">Iscrizione registrata</span>
+                : <button className="partecipa" onClick={(e) => { e.stopPropagation(); openProgramme(p); }}>Partecipa</button>)}
+            </div>
+            <small>{fmtDate(p.data)}</small>
+            {p.luogo && <div><a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(p.luogo)}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>📍 {p.luogo}</a></div>}
+          </article>
+        ))}
+        {list.length === 0 && <p className="empty">Nessun programma in questo periodo.</p>}
+      </div>
+    </main>
+  );
+}
+
+function Partecipa({ programme, done, onDone }: { programme: Programme; done: boolean; onDone: () => void }) {
+  const [nome, setNome] = useState('');
+  const [cognome, setCognome] = useState('');
+  const [partecipanti, setPartecipanti] = useState(1);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  if (done) return <p className="registered big">Iscrizione registrata</p>;
+  const submit = async () => {
+    if (!nome.trim()) { setMsg('Inserisci il nome.'); return; }
+    if (!cognome.trim()) { setMsg('Inserisci il cognome.'); return; }
+    setBusy(true); setMsg('');
+    try {
+      await registerParticipation({
+        programma_codice: programme.codice, programma_titolo: programme.attivita,
+        programma_data: programme.data, nome: nome.trim(), cognome: cognome.trim(),
+        partecipanti: Math.max(1, partecipanti),
+      });
+      onDone();
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : 'Iscrizione non riuscita, riprova.');
+    } finally { setBusy(false); }
+  };
+  return (
+    <div className="form">
+      <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} required /></label>
+      <label>Cognome<input value={cognome} onChange={(e) => setCognome(e.target.value)} required /></label>
+      <label>Numero partecipanti<input type="number" min={1} value={partecipanti}
+        onChange={(e) => setPartecipanti(Number(e.target.value))} /></label>
+      {msg && <p className="error">{msg}</p>}
+      <button className="primary" disabled={busy} onClick={() => void submit()}>
+        {busy ? 'Invio…' : 'Conferma partecipazione'}
+      </button>
+    </div>
+  );
+}
+
+function Comunicazioni({ items, isNew, mark, showDate }: {
+  items: Notice[]; isNew: (c: string, a: string) => boolean;
+  mark: (c: string, a: string) => void; showDate: boolean;
+}) {
+  const [detail, setDetail] = useState<Notice | null>(null);
+  if (detail) {
+    return (
+      <main className="section">
+        <button className="back" onClick={() => setDetail(null)}>‹ Indietro</button>
+        <article className={`card detail ${detail.importante ? 'pinned' : ''}`}>
+          {detail.importante && <span className="pin">📌</span>}
+          {showDate && detail.data && <small>{fmtDate(detail.data)}</small>}
+          <h2>{detail.titolo}</h2>
+          <p className="note">{detail.testo}</p>
+        </article>
+      </main>
+    );
+  }
+  return (
+    <main className="section">
+      <h2>Comunicazioni</h2>
+      <div className="cards">
+        {items.map((n) => (
+          <article key={n.codice} className={`card ${n.importante ? 'pinned' : ''}`}
+            onClick={() => { mark(n.codice, n.aggiornato); setDetail(n); }}>
+            {n.importante && <span className="pin">📌</span>}
+            {showDate && n.data && <small>{fmtDate(n.data)}</small>}
+            <div className="card-row"><strong>{n.titolo}</strong>{isNew(n.codice, n.aggiornato) && <Pill />}</div>
+          </article>
+        ))}
+        {items.length === 0 && <p className="empty">Nessuna comunicazione.</p>}
+      </div>
+    </main>
+  );
+}
+
+function Ebooks({ items, isNew, mark }: {
+  items: Ebook[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
+}) {
+  const [open, setOpen] = useState<Ebook | null>(null);
+  const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(1);
+  const boxRef = useRef<HTMLDivElement>(null);
+  const totalPages = 30;
+  if (open) {
+    const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
+    return (
+      <main className="section ebook-reader" ref={boxRef}>
+        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
+        <h2>{open.titolo}</h2>
+        {isEtica ? (
+          <>
+            <div className="ebook-page" style={{ overflow: 'auto' }}>
+              <img src={`/ebook/etica-biblica/pagina-${String(page).padStart(2, '0')}.jpg`}
+                alt={`Pagina ${page}`} style={{ width: `${zoom * 100}%` }} />
+            </div>
+            <div className="ebook-controls">
+              <button disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Indietro</button>
+              <span>Pagina {page} di {totalPages}</span>
+              <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Avanti ›</button>
+              <button onClick={() => setZoom(Math.max(1, zoom - 0.5))}>−</button>
+              <button onClick={() => setZoom(Math.min(3, zoom + 0.5))}>+</button>
+              <button onClick={() => { void boxRef.current?.requestFullscreen?.().catch(() => undefined); }}>Tutto schermo</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <iframe className="canva" title={open.titolo}
+              src={`${open.link}${open.link.includes('?') ? '&' : '?'}embed`} allowFullScreen />
+            <button className="toggle" onClick={() => { void boxRef.current?.requestFullscreen?.().catch(() => undefined); }}>Tutto schermo</button>
+          </>
+        )}
+      </main>
+    );
+  }
+  return (
+    <main className="section">
+      <h2>Ebook Classe Biblica</h2>
+      <div className="cards">
+        {items.map((e) => (
+          <article key={e.codice} className="card ebook-card"
+            onClick={() => { mark(e.codice, e.aggiornato); setPage(1); setZoom(1); setOpen(e); }}>
+            {/etica/i.test(e.titolo) && <img src="/ebook/etica-biblica/pagina-03.jpg" alt="" />}
+            <div className="card-row"><strong>{e.titolo}</strong>{isNew(e.codice, e.aggiornato) && <Pill />}</div>
+          </article>
+        ))}
+        {items.length === 0 && <p className="empty">Nessun ebook.</p>}
+      </div>
+    </main>
+  );
+}
+
+const NOTES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+const FLAT: Record<string, string> = { 'Reb': 'Do#', 'Mib': 'Re#', 'Solb': 'Fa#', 'Lab': 'Sol#', 'Sib': 'La#' };
+function transposeChord(chord: string, semis: number): string {
+  if (!semis) return chord;
+  return chord.split('/').map((part) => {
+    const m = part.match(/^(Do|Re|Mi|Fa|Sol|La|Si)(#|b)?(.*)$/);
+    if (!m) return part;
+    let root = m[1] + (m[2] ?? '');
+    root = FLAT[root] ?? root;
+    const idx = NOTES.indexOf(root);
+    if (idx < 0) return part;
+    return NOTES[(((idx + semis) % 12) + 12) % 12] + m[3];
+  }).join('/');
+}
+function ChordLine({ line, semis }: { line: string; semis: number }) {
+  const parts = line.split(/(\[[^\]]+\])/g);
+  let chord = '';
+  const out: { chord: string; text: string }[] = [];
+  for (const part of parts) {
+    if (part.startsWith('[')) chord = transposeChord(part.slice(1, -1), semis);
+    else { out.push({ chord, text: part }); chord = ''; }
+  }
+  if (chord) out.push({ chord, text: ' ' });
+  return (
+    <div className="chord-line">
+      {out.map((s, i) => (
+        <span key={i} className="chord-seg"><b>{s.chord || ' '}</b><span>{s.text || ' '}</span></span>
+      ))}
+    </div>
+  );
+}
+
+function Cantici({ items, isNew, mark, isAdmin, onSaved }: {
+  items: Hymn[]; isNew: (c: string, a: string) => boolean;
+  mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
+}) {
+  const [folder, setFolder] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [open, setOpen] = useState<Hymn | null>(null);
+  const [mode, setMode] = useState<'testo' | 'musicisti'>('testo');
+  const [semis, setSemis] = useState(0);
+  const folders = useMemo(() => [...new Set(items.map((h) => h.cartella || 'Inni di Lode'))], [items]);
+  const searching = query.trim().length > 0;
+  const list = items.filter((h) => searching
+    ? `${h.numero} ${h.titolo}`.toLowerCase().includes(query.toLowerCase())
+    : h.cartella === folder);
+
+  if (open) {
+    const key = open.tonalita ? transposeChord(open.tonalita, open.trasposizione + semis) : '';
+    return (
+      <main className="section">
+        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
+        <h2>{open.numero}. {open.titolo}</h2>
+        <div className="switch">
+          <button className={mode === 'testo' ? 'active' : ''} onClick={() => setMode('testo')}>Testo</button>
+          <button className={mode === 'musicisti' ? 'active' : ''} onClick={() => setMode('musicisti')}>Musicisti</button>
+        </div>
+        {mode === 'testo' ? (
+          <pre className="hymn-text">{open.testo}</pre>
+        ) : open.accordi ? (
+          <>
+            {key && <p className="key">Tonalità: <strong>{key}</strong></p>}
+            <div className="transpose">
+              <button onClick={() => setSemis(semis - 1)}>−</button>
+              <button onClick={() => setSemis(semis + 1)}>+</button>
+            </div>
+            {semis !== 0 && <button className="link-btn" onClick={() => setSemis(0)}>Torna alla tonalità originale</button>}
+            {isAdmin && semis !== 0 && (
+              <button className="primary" onClick={async () => {
+                const { saveOverride } = await import('./lib/supabase');
+                await saveOverride('cantici', open.codice, { trasposizione: open.trasposizione + semis });
+                setSemis(0); onSaved();
+              }}>Salva tonalità per tutti</button>
+            )}
+            <div className="chords">
+              {open.accordi.split('\n').map((line, i) => <ChordLine key={i} line={line} semis={open.trasposizione + semis} />)}
+            </div>
+          </>
+        ) : (
+          <p className="empty">Accordi non ancora inseriti.</p>
+        )}
+      </main>
+    );
+  }
+
+  if (!folder && !searching) {
+    return (
+      <main className="section">
+        <h2>Cantici</h2>
+        <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <div className="cards">
+          {folders.map((f) => {
+            const inFolder = items.filter((h) => h.cartella === f);
+            const n = inFolder.filter((h) => isNew(h.codice, h.aggiornato)).length;
+            return (
+              <article key={f} className="card" onClick={() => setFolder(f)}>
+                <div className="card-row"><strong>📁 {f}</strong><span>{inFolder.length} cantici</span><Badge n={n} /></div>
+              </article>
+            );
+          })}
+        </div>
+      </main>
+    );
+  }
+  return (
+    <main className="section">
+      <button className="back" onClick={() => { setFolder(null); setQuery(''); }}>‹ Indietro</button>
+      <h2>{searching ? 'Risultati' : folder}</h2>
+      <input className="search" placeholder="Cerca numero o titolo…" value={query} onChange={(e) => setQuery(e.target.value)} />
+      <div className="cards">
+        {list.map((h) => (
+          <article key={h.codice} className="card" onClick={() => { mark(h.codice, h.aggiornato); setMode('testo'); setSemis(0); setOpen(h); }}>
+            <div className="card-row">
+              <strong>{h.numero}. {h.titolo}</strong>
+              {h.tonalita && <span className="key-chip">{transposeChord(h.tonalita, h.trasposizione)}</span>}
+              {isNew(h.codice, h.aggiornato) && <Pill />}
+            </div>
+          </article>
+        ))}
+        {list.length === 0 && <p className="empty">Nessun cantico trovato.</p>}
+      </div>
+    </main>
+  );
+}
+
+const youtubeId = (link: string) => link.match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
+
+function Dirette({ items, isNew, mark }: {
+  items: Diretta[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
+}) {
+  const [open, setOpen] = useState<Diretta | null>(null);
+  const [banner, setBanner] = useState('');
+  const cover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
+    || items.find((d) => d.copertina)?.copertina || '';
+  const entries = items.filter((d) => d.codice !== 'copertina-dirette');
+  const share = async (d: Diretta) => {
+    try {
+      if (navigator.share) { await navigator.share({ title: d.etichetta, url: d.link }); return; }
+      throw new Error('no share');
+    } catch {
+      try {
+        await navigator.clipboard.writeText(d.link);
+        setBanner('Link copiato: incollalo dove vuoi inviarlo, per esempio su WhatsApp.');
+        setTimeout(() => setBanner(''), 3000);
+      } catch { /* clipboard unavailable */ }
+    }
+  };
+  const shareBtn = (d: Diretta) => d.condivisione && d.link ? (
+    <button className="share-btn" aria-label="Condividi la diretta"
+      onClick={(e) => { e.stopPropagation(); void share(d); }}>
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
+        <circle cx="18" cy="5" r="3" /><circle cx="6" cy="12" r="3" /><circle cx="18" cy="19" r="3" />
+        <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+      </svg>
+    </button>
+  ) : null;
+
+  if (open) {
+    const id = youtubeId(open.link);
+    return (
+      <main className="section">
+        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
+        <h2>{open.etichetta}</h2>
+        {id
+          ? <iframe className="youtube" title={open.etichetta} allowFullScreen
+              src={`https://www.youtube-nocookie.com/embed/${id}?rel=0`}
+              allow="accelerometer; autoplay; encrypted-media; picture-in-picture" />
+          : <p className="empty">Link non ancora inserito.</p>}
+        <div className="diretta-foot"><span>Tocca per guardare</span>{shareBtn(open)}</div>
+        {banner && <div className="banner">{banner}</div>}
+      </main>
+    );
+  }
+  return (
+    <main className="section">
+      <h2>Dirette</h2>
+      {cover && <img className="dirette-cover" src={cover} alt="" />}
+      <div className="cards">
+        {entries.map((d) => (
+          <article key={d.codice} className="card" onClick={() => { mark(d.codice, d.aggiornato); setOpen(d); }}>
+            <div className="card-row"><strong>{d.etichetta}</strong>{d.link && isNew(d.codice, d.aggiornato) && <Pill />}</div>
+            <div className="diretta-foot"><span>Tocca per guardare</span>{shareBtn(d)}</div>
+          </article>
+        ))}
+      </div>
+      {banner && <div className="banner">{banner}</div>}
+    </main>
+  );
+}
+
+function Contatti({ items, isNew, mark }: {
+  items: Contact[]; isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
+}) {
+  const [open, setOpen] = useState<Contact | null>(null);
+  if (open) {
+    const rows: [string, string][] = [
+      ['Ruolo', open.ruolo], ['Telefono', open.telefono], ['Cellulare', open.cellulare],
+      ['Email', open.email], ['Indirizzo', open.indirizzo], ['Sito web', open.sito], ['Note', open.note],
+    ];
+    return (
+      <main className="section">
+        <button className="back" onClick={() => setOpen(null)}>‹ Indietro</button>
+        <article className="card detail">
+          <h2>{open.nome} {open.cognome}</h2>
+          {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><strong>{k}:</strong> {v}</p>)}
+          {open.canaleWhatsapp && (
+            <p><strong>Canale WhatsApp:</strong>{' '}
+              <a href={open.canaleWhatsapp} target="_blank" rel="noreferrer">Apri il canale</a></p>
+          )}
+          <div className="contact-actions">
+            {open.cellulare && <a className="action-btn" href={`tel:${open.cellulare.replace(/\s/g, '')}`}>📞 Chiama</a>}
+            {open.cellulare && (
+              <a className="action-btn whatsapp" target="_blank" rel="noreferrer"
+                href={`https://wa.me/${open.cellulare.replace(/[^\d]/g, '').replace(/^0/, '39')}`}>💬 WhatsApp</a>
+            )}
+            {open.email && <a className="action-btn" href={`mailto:${open.email}`}>✉️ Scrivi email</a>}
+          </div>
+        </article>
+      </main>
+    );
+  }
+  return (
+    <main className="section">
+      <h2>Contatti</h2>
+      <div className="cards">
+        {items.map((c) => (
+          <article key={c.codice} className="card" onClick={() => { mark(c.codice, c.aggiornato); setOpen(c); }}>
+            <div className="card-row">
+              <strong>{c.nome} {c.cognome}</strong>
+              {c.ruolo && <span>{c.ruolo}</span>}
+              {isNew(c.codice, c.aggiornato) && <Pill />}
+            </div>
+          </article>
+        ))}
+        {items.length === 0 && <p className="empty">Nessun contatto.</p>}
+      </div>
+    </main>
+  );
+}
+
+const SOCIAL_ICONS: Record<string, { path: string; hex: string }> = {
+  facebook: siFacebook, instagram: siInstagram, youtube: siYoutube, whatsapp: siWhatsapp,
+  telegram: siTelegram, tiktok: siTiktok, x: siX, threads: siThreads,
+  messenger: siMessenger, spotify: siSpotify,
+};
+
+function SocialSection({ items, immagine, immagineAgg, isNew, mark }: {
+  items: Social[]; immagine: string; immagineAgg: string;
+  isNew: (c: string, a: string) => boolean; mark: (c: string, a: string) => void;
+}) {
+  const [msg, setMsg] = useState('');
+  const download = async () => {
+    try {
+      const res = await fetch(immagine);
+      const blob = await res.blob();
+      const ext = blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'jpg';
+      const file = new File([blob], `adi-massafra.${ext}`, { type: blob.type });
+      if (navigator.canShare?.({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = file.name;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    } catch {
+      window.open(immagine, '_blank');
+      setMsg('L’immagine si è aperta in una nuova scheda: tieni premuto su di essa e tocca “Scarica immagine”.');
+    }
+  };
+  return (
+    <main className="section">
+      <h2>Social</h2>
+      <div className="cards">
+        {items.map((s) => {
+          const icon = SOCIAL_ICONS[s.tipo] || SOCIAL_ICONS[s.nome.toLowerCase()];
+          return (
+            <a key={s.codice} className="card social-card" href={s.link || '#'} target="_blank" rel="noreferrer"
+              onClick={() => mark(s.codice, s.aggiornato)}>
+              {icon && (
+                <svg viewBox="0 0 24 24" width="28" height="28" fill={`#${icon.hex}`} aria-hidden>
+                  <path d={icon.path} />
+                </svg>
+              )}
+              <strong>{s.nome}</strong>
+              {s.dettaglio && <span>{s.dettaglio}</span>}
+              {isNew(s.codice, s.aggiornato) && <Pill />}
+            </a>
+          );
+        })}
+        {items.length === 0 && <p className="empty">Nessun social.</p>}
+      </div>
+      {immagine && (
+        <div className="social-image">
+          <img src={immagine} alt="Immagine da scaricare"
+            onClick={() => mark('immagine-social', immagineAgg)} />
+          <button className="download-btn" aria-label="Scarica immagine"
+            onClick={() => { mark('immagine-social', immagineAgg); void download(); }}>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 3v12m0 0 4-4m-4 4-4-4M4 21h16" />
+            </svg>
+          </button>
+          {isNew('immagine-social', immagineAgg) && <Pill />}
+        </div>
+      )}
+      {msg && <div className="banner">{msg}</div>}
+    </main>
+  );
+}
