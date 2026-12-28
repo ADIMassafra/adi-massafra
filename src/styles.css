@@ -178,3 +178,14 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .social-image .pill { position: absolute; top: 10px; left: 10px; }
 .download-btn { position: absolute; right: 12px; bottom: 12px; width: 38px; height: 38px; border-radius: 50%;
   border: 1px solid var(--gold); background: var(--surface); color: var(--gold-dark); display: grid; place-items: center; }
+
+.notify-banner { margin: 1rem 0 .25rem; padding: 1rem; border: 1px solid var(--gold, #c9a227);
+  border-radius: 14px; background: var(--surface, #fffdf7); text-align: center; }
+.notify-title { margin: 0; font-weight: 700; font-size: 1.05rem; color: var(--text); }
+.notify-text { margin: .5rem 0 0; color: var(--dim); line-height: 1.45; }
+.notify-actions { margin-top: .75rem; display: flex; gap: .5rem; justify-content: center; flex-wrap: wrap; align-items: center; }
+.notify-btn { border: 0; border-radius: 999px; padding: .65rem 1.2rem; font-weight: 700;
+  background: var(--accent, #8a5f0e); color: #fff; cursor: pointer; }
+.notify-btn.secondary { background: var(--surface, #fffdf7); color: var(--accent, #8a5f0e);
+  border: 1px solid var(--accent, #8a5f0e); }
+.notify-later { background: none; border: 0; color: var(--dim); text-decoration: underline; cursor: pointer; }

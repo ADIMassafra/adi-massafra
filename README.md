@@ -213,3 +213,33 @@ I contenuti (programmi, comunicazioni, ecc.) invece **non** richiedono aggiornam
 - **La pagina si rompe ricaricando su una sezione interna** → il file `vercel.json` in questa cartella serve proprio a evitare questo problema; controlla che sia stato caricato su GitHub insieme al resto del codice.
 
 Se resti bloccato, chiedi a Muse descrivendo cosa vedi sullo schermo (o mandando una foto): ti guiderà passo passo.
+
+## Notifiche push (suono sul telefono)
+
+All'apertura dell'app compare il riquadro **«🔔 Attiva le notifiche»**:
+toccando **Attiva notifiche** il telefono chiede il permesso (regola dei
+browser: parte solo dopo il tocco) e, se accettato, quel dispositivo
+riceve una notifica con il suono predefinito quando c'è una novità
+(programma, comunicazione, ebook, diretta, contatto, social).
+Su iPhone funziona solo con l'app aggiunta alla schermata Home.
+
+Attivazione una volta sola, tutto gratis:
+
+1. **Supabase** → SQL Editor: esegui `supabase/push.sql`
+   (prima sostituisci `IL-TUO-CRON-SECRET` con il valore `CRON_SECRET`).
+   Crea le tabelle `push_subscriptions`/`push_state` e il controllo
+   automatico ogni 5 minuti (pg_cron + pg_net).
+2. **Vercel** → progetto `adi-massafra` → Settings → Environment
+   Variables (Production), aggiungi: `VITE_VAPID_PUBLIC_KEY`,
+   `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`,
+   `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+   (vedi `.env.example`). La chiave privata VAPID e la secret Supabase
+   non vanno mai su GitHub né in chat.
+3. **Vercel** → Deployments → ultimo → **Redeploy** (per leggere le
+   nuove variabili).
+4. Apri l'app, tocca **Attiva notifiche**, accetta, poi inserisci una
+   novità di prova: entro ~5 minuti deve arrivare la notifica sonora.
+   Il primo controllo crea solo la base (nessuna notifica per il passato).
+
+Invio manuale di prova: `POST /api/send-push` con header
+`Authorization: Bearer <CRON_SECRET>` e JSON `{"title":"...","body":"..."}`.

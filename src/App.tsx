@@ -8,6 +8,7 @@ import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
 import { registerParticipation, supabase } from './lib/supabase';
 import Admin from './Admin';
+import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
@@ -42,7 +43,11 @@ const Badge = ({ n }: { n: number }) => n > 0 ? <span className="badge">Novità 
 const Pill = () => <span className="pill">Novità</span>;
 
 export default function App() {
-  const [view, setView] = useState<View>('home');
+  const [view, setView] = useState<View>(() => {
+    const sezione = new URLSearchParams(window.location.search).get('sezione');
+    const valid: View[] = ['programmi', 'comunicazioni', 'ebook', 'cantici', 'dirette', 'contatti', 'social'];
+    return sezione && valid.includes(sezione as View) ? (sezione as View) : 'home';
+  });
   const [contents, setContents] = useState<Contents>(emptyContents);
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState('');
@@ -65,7 +70,7 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); void registerServiceWorker(); void ensureSubscribed(); }, [load]);
   // Verse/expiry rollover while the app stays open.
   useEffect(() => {
     const t = setInterval(() => setTick((x) => x + 1), 60000);
@@ -149,6 +154,69 @@ export default function App() {
   );
 }
 
+// Banner notifiche: all'apertura/installazione chiede di attivarle.
+// Il permesso del browser parte solo al tocco sul pulsante (regola dei browser).
+function NotifyBanner() {
+  const [state, setState] = useState<PushState | 'loading'>('loading');
+  const [installEvent, setInstallEvent] = useState<any>(null);
+  const [dismissed, setDismissed] = useState(() => {
+    const until = Number(localStorage.getItem('adi-notifiche-rimanda') || 0);
+    return Date.now() < until;
+  });
+  const [msg, setMsg] = useState('');
+  useEffect(() => { void currentPushState().then(setState); }, []);
+  useEffect(() => {
+    const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvent(e); };
+    window.addEventListener('beforeinstallprompt', onPrompt);
+    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
+  }, []);
+  if (state === 'loading' || state === 'subscribed') return null;
+  if (dismissed && state !== 'denied') return null;
+  const iosNeedsInstall = isIOS() && !isStandalone();
+  const activate = async () => {
+    setMsg('');
+    try {
+      const next = await enableNotifications();
+      setState(next);
+      if (next === 'subscribed') setMsg('Notifiche attive: riceverai un suono quando ci sarà una novità.');
+      else if (next === 'denied') setMsg('Notifiche bloccate: sbloccale dalle impostazioni del browser per questo sito.');
+    } catch {
+      setMsg('Attivazione non riuscita: riprova tra poco.');
+    }
+  };
+  const install = async () => {
+    if (!installEvent) return;
+    await installEvent.prompt();
+    setInstallEvent(null);
+  };
+  const later = () => {
+    localStorage.setItem('adi-notifiche-rimanda', String(Date.now() + 7 * 24 * 3600 * 1000));
+    setDismissed(true);
+  };
+  return (
+    <section className="notify-banner" aria-label="Notifiche">
+      <p className="notify-title">🔔 Attiva le notifiche</p>
+      <p className="notify-text">
+        {iosNeedsInstall
+          ? 'Per ricevere le notifiche con suono: tocca Condividi, poi «Aggiungi a schermata Home», apri l’app installata e attiva le notifiche.'
+          : state === 'denied'
+            ? 'Le notifiche sono bloccate per questo sito: sbloccale dalle impostazioni del browser, poi riapri l’app.'
+            : 'Ricevi un suono sul telefono quando c’è una novità: programma, comunicazione, diretta e altro.'}
+      </p>
+      {msg && <p className="notify-text">{msg}</p>}
+      <div className="notify-actions">
+        {!iosNeedsInstall && state !== 'denied' && pushSupported() && (
+          <button className="notify-btn" onClick={() => void activate()}>Attiva notifiche</button>
+        )}
+        {installEvent && !isStandalone() && (
+          <button className="notify-btn secondary" onClick={() => void install()}>Installa l’app</button>
+        )}
+        <button className="notify-later" onClick={later}>Più tardi</button>
+      </div>
+    </section>
+  );
+}
+
 function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
   counts: Record<string, number>; onGo: (v: View) => void;
   onRefresh: () => void; refreshing: boolean; isAdmin: boolean;
@@ -185,6 +253,7 @@ function Home({ counts, onGo, onRefresh, refreshing, isAdmin }: {
           <p className="verse-ref"><strong>{verse.riferimento}</strong> · Riveduta 2020 (R2)</p>
         </div>
       </section>
+      <NotifyBanner />
       <nav className="menu" aria-label="Sezioni dell'app">
         {menu.map(({ view, label, sub, Icon }) => (
           <button key={view} className={`menu-btn${view === 'dirette' ? ' wide' : ''}`} onClick={() => onGo(view)}>
