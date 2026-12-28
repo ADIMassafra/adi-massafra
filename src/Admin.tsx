@@ -264,7 +264,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             else if (!data.session) setMsg('Account creato: controlla la tua email e conferma, poi accedi.');
             else { setMsg(''); void refreshAuth(); }
           }}>Primo accesso: crea il tuo account</button>
-          <p><small>Il primo accesso funziona solo se Ezio ha già autorizzato la tua email.</small></p>
+          <p className="login-note">Accesso riservato ai responsabili, previa autorizzazione.</p>
         </div>
       </main>
     );
