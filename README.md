@@ -204,7 +204,7 @@ I contenuti (programmi, comunicazioni, ecc.) invece **non** richiedono aggiornam
 
 - **L'immagine scaricabile della sezione Social**, se caricata dall'app esterna, viene salvata nello spazio `social` di Supabase e si vede solo nell'app esterna.
 
-- **Notifiche push:** chi attiva le notifiche nell'app esterna riceve una notifica per le novità, anche inserite dall'app esterna stessa (controllo ogni 5 minuti).
+- **Notifiche push:** chi attiva le notifiche nell'app esterna riceve una notifica per le novità, anche inserite dall'app esterna stessa (immediata al salvataggio dall'app esterna; controllo ogni 10 secondi per le novità dall'app Muse).
 
 ---
 
@@ -232,7 +232,7 @@ Attivazione una volta sola, tutto gratis:
 1. **Supabase** → SQL Editor: esegui `supabase/push.sql`
    (prima sostituisci `IL-TUO-CRON-SECRET` con il valore `CRON_SECRET`).
    Crea le tabelle `push_subscriptions`/`push_state` e il controllo
-   automatico ogni 5 minuti (pg_cron + pg_net).
+   automatico ogni 10 secondi (pg_cron + pg_net).
 2. **Vercel** → progetto `adi-massafra` → Settings → Environment
    Variables (Production), aggiungi: `VITE_VAPID_PUBLIC_KEY`,
    `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`,
@@ -242,7 +242,7 @@ Attivazione una volta sola, tutto gratis:
 3. **Vercel** → Deployments → ultimo → **Redeploy** (per leggere le
    nuove variabili).
 4. Apri l'app, tocca **Attiva notifiche**, accetta, poi inserisci una
-   novità di prova: entro ~5 minuti deve arrivare la notifica sonora.
+   novità di prova: subito (dall'app esterna) o entro ~10 secondi (dall'app Muse) deve arrivare la notifica sonora.
    Il primo controllo crea solo la base (nessuna notifica per il passato).
 
 Invio manuale di prova: `POST /api/send-push` con header

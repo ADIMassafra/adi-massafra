@@ -382,7 +382,7 @@ create table if not exists public.push_state (
 );
 alter table public.push_state enable row level security;
 
--- Controllo automatico ogni 5 minuti (gratis): Supabase chiama
+-- Controllo automatico ogni 10 secondi (gratis): Supabase chiama
 -- l'app su Vercel, che confronta i fogli Google e, se c'è una
 -- novità, invia la notifica sonora ai dispositivi iscritti.
 -- PRIMA di eseguire: sostituisci IL-TUO-CRON-SECRET con il valore
@@ -393,7 +393,7 @@ select cron.unschedule('adi-controllo-novita')
   where exists (select 1 from cron.job where jobname = 'adi-controllo-novita');
 select cron.schedule(
   'adi-controllo-novita',
-  '*/5 * * * *',
+  '10 seconds',
   $$
   select net.http_get(
     url := 'https://adi-massafra.vercel.app/api/check-updates',

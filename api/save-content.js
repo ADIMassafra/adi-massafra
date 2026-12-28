@@ -2,6 +2,7 @@ import { adminClient } from "./_push.js";
 import { requireAdmin } from "./_auth.js";
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { recordCancellation } from "./_registrations.js";
+import { notifySaved } from "./_check.js";
 
 // Salvataggio contenuti dal server.
 // Se Google Fogli è collegato (webhook Apps Script), la modifica va
@@ -78,11 +79,14 @@ export default async function handler(req, res) {
     });
     if (sheet.ok) {
       await clearOverride(sb, sezione, codice);
-      return res.status(200).json({ ok: true, sheet: true, archiveWarning });
+      const push = await notifySaved(row).catch(() => null);
+      return res.status(200).json({ ok: true, sheet: true, archiveWarning, push });
     }
     await storeOverride(sb, row);
-    return res.status(200).json({ ok: true, sheet: false, warning: sheet.error, archiveWarning });
+    const push = await notifySaved(row).catch(() => null);
+    return res.status(200).json({ ok: true, sheet: false, warning: sheet.error, archiveWarning, push });
   }
   await storeOverride(sb, row);
-  return res.status(200).json({ ok: true, sheet: false, archiveWarning });
+  const push = await notifySaved(row).catch(() => null);
+  return res.status(200).json({ ok: true, sheet: false, archiveWarning, push });
 }
