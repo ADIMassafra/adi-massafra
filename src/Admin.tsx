@@ -102,6 +102,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [nuovaEmail, setNuovaEmail] = useState('');
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
+  const [view, setView] = useState<'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'>('menu');
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
 
   const refreshAuth = useCallback(async () => {
@@ -259,11 +260,21 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </section>
       {msg && <div className="banner">{msg}</div>}
-      <section className="admin-card"><h3>Cambia password</h3>
+      {view === 'menu' ? (
+        <nav className="admin-menu">
+          <button onClick={() => setView('password')}><strong>Cambia password</strong><span>Password del tuo account</span></button>
+          {isOwner && <button onClick={() => setView('collaboratori')}><strong>Collaboratori autorizzati</strong><span>Autorizza o revoca</span></button>}
+          <button onClick={() => setView('iscritti')}><strong>Elenco iscritti</strong><span>Agape e uscite</span></button>
+          <button onClick={() => setView('social')}><strong>Immagine Social</strong><span>Immagine da scaricare</span></button>
+          <button onClick={() => setView('contenuti')}><strong>Contenuti</strong><span>Programmi, comunicazioni e altro</span></button>
+        </nav>
+      ) : (
+        <button className="admin-back" onClick={() => setView('menu')}>← Impostazioni</button>
+      )}
+      {view === 'password' && <section className="admin-card"><h3>Cambia password</h3>
       <p className="admin-desc">Qui cambi la password del tuo account collaboratore.</p>
-      {passwordForm}</section>
-
-      {isOwner && (
+      {passwordForm}</section>}
+      {view === 'collaboratori' && isOwner && (
         <section className="admin-card">
           <h3>Collaboratori autorizzati</h3>
           <p className="admin-desc">Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori. Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email e sceglie la sua password.</p>
@@ -305,7 +316,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           ))}
         </section>
       )}
-      <section className="admin-card"><h3>Elenco iscritti</h3>
+      {view === 'iscritti' && <section className="admin-card"><h3>Elenco iscritti</h3>
       {iscrizioni.length === 0 && <p className="admin-desc">Nessuna iscrizione.</p>}
       {iscrizioni.map((i) => (
         <div key={i.id} className="card">
@@ -328,8 +339,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             }}>Cancella</button>
           </div>
         </div>
-      ))}</section>
-      <section className="admin-card"><h3>Immagine Social da scaricare</h3>
+      ))}</section>}
+      {view === 'social' && <section className="admin-card"><h3>Immagine Social da scaricare</h3>
       <p className="admin-desc">Carica un’immagine, massimo 6 MB, qualità originale.</p>
       <input className="admin-file" type="file" accept="image/*" onChange={async (e) => {
         const file = e.target.files?.[0];
@@ -347,8 +358,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           await saveOverride('immagine-social', 'immagine-social', {}, true);
           setMsg('Immagine rimossa da questa app.'); onSaved();
         }}>Rimuovi immagine</button>
-      )}</section>
-      <section className="admin-card"><h3>Contenuti</h3>
+       )}</section>}
+      {view === 'contenuti' && <section className="admin-card"><h3>Contenuti</h3>
       <div className="admin-sections">
         {SECTIONS.map((s) => (
           <button key={s.id} className={section.id === s.id ? 'active' : ''}
@@ -429,7 +440,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <button onClick={() => setEditing(null)}>Annulla</button>
           </div>
         </div>
-      )}</section>
+      )}</section>}
     </main>
   );
 }
