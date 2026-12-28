@@ -591,20 +591,47 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
   const [open, setOpen] = useState<Ebook | null>(null);
   const [page, setPage] = useState(1);
   const [zoom, setZoom] = useState(1);
-  const boxRef = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  const [fallbackFull, setFallbackFull] = useState(false);
+  const boxRef = useRef<HTMLElement>(null);
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
+  useEffect(() => {
+    const onChange = () => { setFull(Boolean(document.fullscreenElement)); if (!document.fullscreenElement) setFallbackFull(false); };
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const isFull = full || fallbackFull;
+  const toggleFull = async () => {
+    if (document.fullscreenElement) { await document.exitFullscreen().catch(() => undefined); return; }
+    if (fallbackFull) { setFallbackFull(false); return; }
+    // Su iPhone/iPad il tutto schermo nativo sugli elementi non esiste:
+    // in quel caso (o se il browser lo rifiuta) usiamo una schermata
+    // intera nostra, con la pagina centrata e il pulsante per uscire.
+    try {
+      if (!boxRef.current?.requestFullscreen) throw new Error('non supportato');
+      await boxRef.current.requestFullscreen();
+    } catch { setFallbackFull(true); }
+  };
   const totalPages = 30;
   if (editing) return <EditorView sectionId="ebook" initial={editing} onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
     return (
-      <main className="section ebook-reader" ref={boxRef}>
+      <main className={`section ebook-reader${isFull ? ' is-fullscreen' : ''}${fallbackFull ? ' is-fallback' : ''}`} ref={boxRef}>
+        {isFull && (
+          <button className="ebook-exit" onClick={() => void toggleFull()} aria-label="Esci da tutto schermo">
+            ← Indietro
+          </button>
+        )}
         <h2>{open.titolo}</h2>
         {isEtica ? (
           <>
-            <div className="ebook-page" style={{ overflow: 'auto' }}>
+            <div className="ebook-page">
               <img src={`/ebook/etica-biblica/pagina-${String(page).padStart(2, '0')}.jpg`}
-                alt={`Pagina ${page}`} style={{ width: `${zoom * 100}%` }} />
+                alt={`Pagina ${page}`}
+                style={isFull
+                  ? (zoom > 1 ? { width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' } : undefined)
+                  : { width: `${zoom * 100}%` }} />
             </div>
             <div className="ebook-controls">
               <button disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Indietro</button>
@@ -612,14 +639,18 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
               <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Avanti ›</button>
               <button onClick={() => setZoom(Math.max(1, zoom - 0.5))}>−</button>
               <button onClick={() => setZoom(Math.min(3, zoom + 0.5))}>+</button>
-              <button onClick={() => { void boxRef.current?.requestFullscreen?.().catch(() => undefined); }}>Tutto schermo</button>
+              <button onClick={() => void toggleFull()}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
             </div>
           </>
         ) : (
           <>
-            <iframe className="canva" title={open.titolo}
-              src={`${open.link}${open.link.includes('?') ? '&' : '?'}embed`} allowFullScreen />
-            <button className="toggle" onClick={() => { void boxRef.current?.requestFullscreen?.().catch(() => undefined); }}>Tutto schermo</button>
+            <div className="ebook-page">
+              <iframe className="canva" title={open.titolo}
+                src={`${open.link}${open.link.includes('?') ? '&' : '?'}embed`} allowFullScreen />
+            </div>
+            <div className="ebook-controls">
+              <button onClick={() => void toggleFull()}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
+            </div>
           </>
         )}
       </main>
