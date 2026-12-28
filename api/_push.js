@@ -5,7 +5,15 @@ export function adminClient() {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
   const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !key) throw new Error("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY mancanti in Vercel");
-  return createClient(url, key, { auth: { persistSession: false } });
+  // Le nuove chiavi sb_secret_ vanno solo nell'header apikey:
+  // come Bearer vengono rifiutate (errore vuoto) da PostgREST.
+  const fetchSenzaBearer = (input, init = {}) => {
+    const headers = new Headers(init.headers || {});
+    if (key.startsWith("sb_")) headers.delete("Authorization");
+    headers.set("apikey", key);
+    return fetch(input, { ...init, headers });
+  };
+  return createClient(url, key, { auth: { persistSession: false }, global: { fetch: fetchSenzaBearer } });
 }
 export function configureWebPush() {
   const pub = process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY;
