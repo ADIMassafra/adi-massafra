@@ -3,17 +3,26 @@ import {
 } from './types';
 import { fetchOverrides, type Override } from './supabase';
 
-const SHEET_ID = (import.meta.env.VITE_SHEET_ID as string) || '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
+// Hardcoded on purpose: a mistyped VITE_SHEET_ID in Vercel must not break contents.
+const SHEET_ID = '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
 
 async function fetchTab(tab: string): Promise<Row[]> {
-  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&sheet=${encodeURIComponent(tab)}`;
+  // headers=1: without it gviz returns empty column labels and the header
+  // row as data, so every section parsed as empty.
+  const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tab)}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Foglio ${tab}: ${res.status}`);
   const text = await res.text();
   const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));
-  const cols: string[] = (json.table.cols ?? []).map((c: { label?: string }) => (c.label ?? '').trim());
+  let cols: string[] = (json.table.cols ?? []).map((c: { label?: string }) => (c.label ?? '').trim());
+  const rawRows = json.table.rows ?? [];
+  // Fallback: if labels are still empty, first row holds the headers.
+  if (cols.every((c) => !c) && rawRows.length) {
+    cols = (rawRows[0].c ?? []).map((cell: { v?: unknown } | null) => String(cell?.v ?? '').trim());
+    rawRows.shift();
+  }
   const rows: Row[] = [];
-  for (const r of json.table.rows ?? []) {
+  for (const r of rawRows) {
     const row: Row = {};
     (r.c ?? []).forEach((cell: { v?: unknown; f?: string } | null, i: number) => {
       if (!cols[i]) return;
