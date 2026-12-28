@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { fetchRegistrations, registerParticipation, registrationAdmin } from './lib/supabase';
 
@@ -33,6 +33,42 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
   const [people, setPeople] = useState(1);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  // Numero partecipanti: aggiornamento istantaneo a schermo, salvataggio
+  // in sottofondo dopo una breve pausa (niente attesa né ricarica elenco
+  // a ogni tocco su −/+).
+  const [counts, setCounts] = useState<Record<string, number>>({});
+  const saveTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const saving = useRef<Record<string, boolean>>({});
+  const pendingSave = useRef<Record<string, Iscrizione>>({});
+
+  const flushCount = useCallback(async (id: string) => {
+    if (saving.current[id]) return;
+    const item = pendingSave.current[id];
+    if (!item) return;
+    delete pendingSave.current[id];
+    saving.current[id] = true;
+    try {
+      await registrationAdmin('update', item);
+    } catch {
+      setMsg('Salvataggio non riuscito, riprova con −/+.');
+    } finally {
+      saving.current[id] = false;
+      if (pendingSave.current[id]) void flushCount(id);
+    }
+  }, []);
+
+  const changeCount = useCallback((item: Iscrizione, next: number) => {
+    const value = Math.min(50, Math.max(1, next));
+    setCounts((c) => ({ ...c, [item.id]: value }));
+    pendingSave.current[item.id] = { ...item, partecipanti: value };
+    clearTimeout(saveTimers.current[item.id]);
+    saveTimers.current[item.id] = setTimeout(() => void flushCount(item.id), 600);
+  }, [flushCount]);
+
+  useEffect(() => () => {
+    Object.values(saveTimers.current).forEach(clearTimeout);
+    Object.keys(pendingSave.current).forEach((id) => void flushCount(id));
+  }, [flushCount]);
 
   const loadOwn = useCallback(async () => {
     const r = await fetchRegistrations<Iscrizione>();
@@ -50,7 +86,7 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
     if (!vociProp) await loadOwn();
   }, [onReload, vociProp, loadOwn]);
 
-  const voci = vociProp ?? vociFetch;
+  const voci = (vociProp ?? vociFetch).map((i) => counts[i.id] != null ? { ...i, partecipanti: counts[i.id] } : i);
   const motivo = motivoProp ?? motivoFetch;
   const totale = voci.reduce((t, i) => t + i.partecipanti, 0);
 
@@ -64,6 +100,7 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
         <strong>Totale: {totale} {totale === 1 ? 'persona' : 'persone'}</strong>
         <span>{voci.length} {voci.length === 1 ? 'iscrizione' : 'iscrizioni'}</span>
       </div>
+      {msg && !adding && <p className="error">{msg}</p>}
       {!storica && !adding && (
         <button className="primary iscritti-add" onClick={() => { setAdding(true); setNome(''); setCognome(''); setPeople(1); setMsg(''); }}>
           <Plus size={20} aria-hidden /> Aggiungi iscritto
@@ -108,14 +145,14 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
               <div className="iscritto-count">
                 {!storica && (
                   <button aria-label="Una persona in meno" disabled={i.partecipanti <= 1}
-                    onClick={async () => { await registrationAdmin('update', { ...i, partecipanti: Math.max(1, i.partecipanti - 1) }); void reload(); }}>
+                    onClick={() => changeCount(i, i.partecipanti - 1)}>
                     <Minus size={20} aria-hidden />
                   </button>
                 )}
                 <span><strong>{i.partecipanti}</strong> {i.partecipanti === 1 ? 'persona' : 'persone'}</span>
                 {!storica && (
                   <button aria-label="Una persona in più"
-                    onClick={async () => { await registrationAdmin('update', { ...i, partecipanti: i.partecipanti + 1 }); void reload(); }}>
+                    onClick={() => changeCount(i, i.partecipanti + 1)}>
                     <Plus size={20} aria-hidden />
                   </button>
                 )}
