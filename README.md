@@ -1,0 +1,215 @@
+# ADI Massafra — App web esterna
+
+Questa è la versione **esterna** dell'app **ADI Massafra**, la piccola app della Chiesa Cristiana Evangelica di Massafra.
+
+È pensata per essere aperta da chiunque con un semplice link, dal telefono o dal computer, senza dover installare Muse.
+
+Dentro l'app ci sono le sezioni che già conosci:
+
+- **Programmi**
+- **Comunicazioni**
+- **Ebook Classe Biblica**
+- **Cantici**
+- **Dirette**
+- **Contatti** e **Social**
+
+I lettori vedono i contenuti in sola lettura. Solo tu e i collaboratori autorizzati (gli "admin") potete entrare con email e password per modificare i contenuti e vedere l'elenco degli iscritti.
+
+---
+
+## Come è fatta (in parole semplici)
+
+Non serve capirlo a fondo, ma ecco i pezzi:
+
+| Pezzo | A cosa serve |
+|---|---|
+| **GitHub** | È il "magazzino" dove sta il codice dell'app. Il repository è già stato creato: https://github.com/ADIMassafra/adi-massafra.git |
+| **Vercel** | Prende il codice da GitHub e lo pubblica su internet, dandoti il link da condividere. Ogni volta che il codice su GitHub cambia, Vercel aggiorna l'app da solo. |
+| **Supabase** | È il servizio dove stanno: gli utenti admin (email e password), le iscrizioni ai programmi (per esempio agape e uscite) e le modifiche fatte dall'app esterna. |
+| **Google Sheet** | I contenuti principali (programmi, comunicazioni, cantici, ecc.) continuano a essere letti dal foglio Google che già usi. L'ID del foglio è: `1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y` |
+
+L'app è costruita con Vite + React + TypeScript: sono solo i nomi degli strumenti usati per costruirla, non devi fare nulla con loro.
+
+---
+
+## Cosa serve prima di iniziare
+
+Tre account gratuiti:
+
+1. **GitHub** — già fatto, il repository esiste: https://github.com/ADIMassafra/adi-massafra.git
+2. **Vercel** — da creare su [vercel.com](https://vercel.com) (puoi entrare con lo stesso account GitHub, è il modo più semplice).
+3. **Supabase** — da creare su [supabase.com](https://supabase.com) (anche qui puoi entrare con GitHub).
+
+> **Importante:** le password e le chiavi segrete non vanno mai scritte nel codice né inviate in chat. Vanno inserite solo nei pannelli di Vercel e Supabase, come spiegato sotto.
+
+---
+
+## Passo 1 — Pubblicare il codice su GitHub
+
+Il repository è già creato: **https://github.com/ADIMassafra/adi-massafra.git**
+
+Se il codice dell'app non è ancora dentro il repository, va caricato lì. Ci sono due modi:
+
+### Modo A — Da Muse (consigliato)
+
+Chiedi a Muse di fare il push del codice su GitHub. Muse preparerà i file e li caricherà nel repository. Tu dovrai solo confermare quando ti viene chiesto.
+
+### Modo B — A mano dal sito GitHub
+
+1. Apri https://github.com/ADIMassafra/adi-massafra
+2. Se il repository è vuoto, vedrai una scritta tipo *"uploading an existing file"* oppure il pulsante **Add file → Upload files**.
+3. Trascina dentro i file e le cartelle dell'app.
+4. Premi **Commit changes** per confermare.
+
+> Attenzione: **non caricare mai** il file `.env` (quello con le chiavi vere). Il file `.env.example` invece va bene: è solo un esempio senza chiavi.
+
+Quando il codice è su GitHub, sei pronto per il passo successivo.
+
+---
+
+## Passo 2 — Setup di Supabase
+
+Supabase terrà le iscrizioni, gli utenti admin e le modifiche fatte dall'app esterna.
+
+### 2.1 Creare il progetto
+
+1. Vai su [supabase.com](https://supabase.com) e accedi.
+2. Premi **New project**.
+3. Dai un nome al progetto, per esempio `adi-massafra`.
+4. Scegli una password per il database e **conservala in un posto sicuro** (serve raramente, ma non perderla).
+5. Scegli la regione più vicina, per esempio **Frankfurt (eu-central-1)** o **Milan** se disponibile.
+6. Premi **Create new project** e aspetta qualche minuto che finisca di prepararsi.
+
+### 2.2 Creare le tabelle
+
+1. Nel menu a sinistra di Supabase, premi **SQL Editor**.
+2. Premi **New query**.
+3. Apri il file `supabase/schema.sql` che trovi in questa cartella, copia **tutto** il suo contenuto e incollalo nell'editor.
+4. Premi **Run** (in basso a destra).
+
+Se tutto va bene, vedrai un messaggio di successo. Questo passaggio crea:
+
+- la tabella degli **admin** (`admin_users`),
+- la tabella delle **iscrizioni** (`iscrizioni`),
+- la tabella delle **modifiche extra** (`contenuti_extra`),
+- le regole di sicurezza: i lettori possono solo iscriversi e leggere, solo gli admin possono modificare e vedere gli iscritti,
+- lo spazio `social` per l'immagine scaricabile della sezione Social.
+
+> Se premi **Run** una seconda volta non succede niente di male: lo script è fatto per poter essere rieseguito.
+
+### 2.3 Prendere le chiavi da dare a Vercel
+
+1. Nel menu a sinistra, vai in **Project Settings** (icona ingranaggio) → **API**.
+2. Copia questi due valori, ti serviranno nel Passo 3:
+   - **Project URL** → sarà la variabile `VITE_SUPABASE_URL`
+   - **anon public** (la chiave chiamata `anon`) → sarà la variabile `VITE_SUPABASE_ANON_KEY`
+
+La chiave `anon` è fatta per stare nell'app pubblica: è sicura perché le regole create al punto 2.2 impediscono ai lettori di fare danni.
+
+> **Non usare mai** la chiave `service_role`: quella è segreta e non deve mai finire nell'app né su GitHub.
+
+---
+
+## Passo 3 — Creare l'utente admin (tu)
+
+L'admin sei tu (e, se vuoi, i collaboratori). Servono due cose: creare l'utente con email e password, e dire a Supabase che quell'email è un admin.
+
+### 3.1 Creare l'utente
+
+1. In Supabase, nel menu a sinistra, vai in **Authentication** → **Users**.
+2. Premi **Add user** → **Create new user**.
+3. Scrivi la tua email e scegli una password.
+4. Se c'è la spunta **Auto Confirm User**, attivala (così non serve confermare via email).
+5. Premi **Create user**.
+
+### 3.2 Dire a Supabase che sei admin
+
+1. Vai in **SQL Editor** → **New query**.
+2. Incolla questa riga, sostituendo l'email con la tua (la stessa usata al punto 3.1):
+
+   ```sql
+   insert into public.admin_users (email) values ('tua-email@esempio.it')
+   on conflict (email) do nothing;
+   ```
+
+3. Premi **Run**.
+
+Fatto: con quella email e password potrai entrare nell'app esterna come admin.
+
+Per aggiungere un collaboratore, ripeti i punti 3.1 e 3.2 con la sua email. Per togliere un admin, esegui invece:
+
+```sql
+delete from public.admin_users where email = 'email-da-togliere@esempio.it';
+```
+
+> Consiglio: in **Authentication → Sign In / Providers** (o **Providers → Email**) puoi disattivare la registrazione libera (**Allow new users to sign up**), così nessuno può crearsi un account da solo. Gli admin li crei tu a mano come sopra.
+
+---
+
+## Passo 4 — Importare l'app in Vercel
+
+Vercel pubblica l'app su internet partendo da GitHub.
+
+1. Vai su [vercel.com](https://vercel.com) e accedi (meglio con GitHub).
+2. Premi **Add New…** → **Project**.
+3. Nella lista dei repository GitHub, scegli **`ADIMassafra/adi-massafra`** e premi **Import**.
+   - Se non lo vedi, premi **Adjust GitHub App Permissions** e autorizza Vercel a vedere quel repository.
+4. Vercel riconosce da solo che è un'app Vite: lascia le impostazioni così come sono (Framework Preset: **Vite**).
+5. **Prima di premere Deploy**, apri la sezione **Environment Variables** e aggiungi le tre variabili del Passo 5.
+6. Premi **Deploy** e aspetta che finisca (di solito 1–2 minuti).
+
+Alla fine Vercel ti mostra il link pubblico dell'app, tipo `https://adi-massafra.vercel.app`. Quello è il link da condividere con i fratelli.
+
+Da quel momento: **ogni modifica caricata su GitHub aggiorna l'app da sola**, senza fare altro.
+
+---
+
+## Passo 5 — Le variabili ambiente
+
+Le "variabili ambiente" sono tre informazioni che l'app deve conoscere per funzionare. Vanno inserite in Vercel (Passo 4, punto 5). Se le hai dimenticate, puoi aggiungerle dopo: in Vercel vai nel progetto → **Settings** → **Environment Variables**, poi fai un nuovo deploy da **Deployments** → **Redeploy**.
+
+| Nome | Valore | Dove lo trovi |
+|---|---|---|
+| `VITE_SUPABASE_URL` | L'indirizzo del tuo progetto Supabase, tipo `https://abcdefgh.supabase.co` | Supabase → Project Settings → API → **Project URL** |
+| `VITE_SUPABASE_ANON_KEY` | La chiave pubblica `anon` (una lunga stringa) | Supabase → Project Settings → API → **anon public** |
+| `VITE_SHEET_ID` | `1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y` | È l'ID del foglio Google dei contenuti, già pronto da copiare |
+
+Nel file `.env.example` trovi gli stessi nomi, come promemoria.
+
+> Se cambi una variabile in Vercel, ricordati di fare **Redeploy**: l'app già pubblicata non si aggiorna da sola quando cambia solo una variabile.
+
+---
+
+## Come aggiornare l'app in futuro
+
+1. Le modifiche al codice vengono caricate su GitHub (puoi chiederlo a Muse).
+2. Vercel se ne accorge e pubblica la nuova versione da solo, in 1–2 minuti.
+3. Il link dell'app resta sempre lo stesso: i fratelli non devono fare nulla.
+
+I contenuti (programmi, comunicazioni, ecc.) invece **non** richiedono aggiornamenti del codice: l'app li legge dal foglio Google, come spiegato qui sotto.
+
+---
+
+## Limiti noti (importante da sapere)
+
+- **I contenuti del foglio Google restano sincronizzati con l'app Muse.** Programmi, comunicazioni, cantici, ebook, dirette, contatti e social che stanno nel foglio Google vengono letti sia dall'app Muse sia da questa app esterna. Se modifichi il foglio (o lo modifica l'app Muse), l'app esterna vede gli stessi contenuti aggiornati.
+
+- **Le modifiche fatte dall'app esterna stanno su Supabase.** Quando tu o un collaboratore inserite, modificate o cancellate qualcosa dall'app esterna, quella modifica viene salvata su Supabase (nella tabella `contenuti_extra`) e **si vede solo nell'app esterna**. L'app Muse e il foglio Google **non** la vedono, finché non verrà collegata anche la scrittura verso il foglio Google. In pratica: se vuoi che una modifica si veda in entrambe le app, per ora falla dall'app Muse (che scrive sul foglio); se la fai dall'app esterna, la vedrà solo chi usa l'app esterna.
+
+- **Le iscrizioni dell'app esterna stanno su Supabase.** Chi si iscrive a un'agape o a un'uscita dall'app esterna finisce nella tabella `iscrizioni` di Supabase, separata dal foglio delle iscrizioni dell'app Muse. L'elenco degli iscritti "esterni" lo vedi entrando come admin nell'app esterna (oppure nella tabella `iscrizioni` in Supabase → **Table Editor**).
+
+- **L'immagine scaricabile della sezione Social**, se caricata dall'app esterna, viene salvata nello spazio `social` di Supabase e si vede solo nell'app esterna.
+
+- **Niente notifiche push:** come nell'app Muse, le novità si vedono con il badge "Novità" quando si apre l'app, non con una notifica sul telefono.
+
+---
+
+## Se qualcosa non funziona
+
+- **L'app si apre ma è vuota / senza contenuti** → controlla che in Vercel ci sia `VITE_SHEET_ID` con il valore giusto e che il foglio Google sia condiviso in lettura a chiunque abbia il link. Poi fai **Redeploy**.
+- **Non riesco a entrare come admin** → controlla di aver creato l'utente in Supabase (Passo 3.1) **e** di aver aggiunto la stessa email in `admin_users` (Passo 3.2). Le due email devono essere identiche.
+- **Le iscrizioni non arrivano** → controlla `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` in Vercel, e che lo script `supabase/schema.sql` sia stato eseguito senza errori (Passo 2.2).
+- **Ho cambiato una variabile ma non cambia nulla** → fai **Redeploy** in Vercel (Deployments → ⋯ → Redeploy).
+- **La pagina si rompe ricaricando su una sezione interna** → il file `vercel.json` in questa cartella serve proprio a evitare questo problema; controlla che sia stato caricato su GitHub insieme al resto del codice.
+
+Se resti bloccato, chiedi a Muse descrivendo cosa vedi sullo schermo (o mandando una foto): ti guiderà passo passo.
