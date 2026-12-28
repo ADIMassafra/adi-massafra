@@ -5,8 +5,8 @@ export function sheetsConfigured() {
   return Boolean(webhookUrl() && webhookSecret());
 }
 
-export function webhookUrl(){return process.env.GOOGLE_SHEETS_WEBHOOK_URL||"";}
-export function webhookSecret(){return process.env.GOOGLE_SHEETS_WEBHOOK_SECRET||process.env.GOOGLE_SHEETS_WEBHOOK_SERET||"";}
+export function webhookUrl(){return (process.env.GOOGLE_SHEETS_WEBHOOK_URL||"").trim();}
+export function webhookSecret(){return (process.env.GOOGLE_SHEETS_WEBHOOK_SECRET||process.env.GOOGLE_SHEETS_WEBHOOK_SERET||"").trim();}
 export async function sheetsWrite(payload) {
   if (!sheetsConfigured()) return { ok: false, configured: false, error: "Google Fogli non ancora collegato" };
   const ctrl = new AbortController();
@@ -19,9 +19,14 @@ export async function sheetsWrite(payload) {
       signal: ctrl.signal,
       redirect: "follow",
     });
-    const body = await res.json().catch(() => ({}));
+    const text = await res.text();
+    let body = {};
+    try { body = JSON.parse(text); } catch { /* risposta non JSON: pagina di errore Google */ }
     if (!res.ok || !body.ok) {
-      return { ok: false, configured: true, error: body.error || `Google Fogli: ${res.status}` };
+      const detail = body.error || (text.includes("accounts.google.com") || text.includes("ServiceLogin")
+        ? "Google chiede l'accesso: distribuzione Apps Script non pubblica"
+        : `risposta Google ${res.status}`);
+      return { ok: false, configured: true, status: res.status, error: detail };
     }
     return { ok: true, configured: true, ...body };
   } catch (e) {
@@ -29,4 +34,17 @@ export async function sheetsWrite(payload) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Diagnostica senza segreti: azione sconosciuta = segreto giusto;
+// "non autorizzato" = segreto diverso tra Vercel e Apps Script.
+export async function sheetsProbe() {
+  if (!sheetsConfigured()) return { configured: false };
+  const r = await sheetsWrite({ action: "ping-diagnostica" });
+  return {
+    configured: true,
+    secretOk: r.error === "azione sconosciuta",
+    error: r.error || null,
+    status: r.status || null,
+  };
 }

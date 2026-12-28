@@ -1,4 +1,5 @@
 import { adminClient } from "./_push.js";
+import { sheetsProbe } from "./_sheets.js";
 
 export default async function handler(req, res) {
   if (req.method === "GET") {
@@ -22,6 +23,7 @@ export default async function handler(req, res) {
       const { error, count } = await sb.from("push_subscriptions").select("id", { count: "exact", head: true });
       if (error) throw error;
       const { data: state } = await sb.from("push_state").select("seen,aggiornato_il").eq("id", 1).maybeSingle();
+      config.sheetsProbe = await sheetsProbe().catch((e) => ({ error: String(e?.message || e) }));
       return res.status(200).json({ ok: true, config, tabella: true, dispositivi: count, ultimoControllo: state?.aggiornato_il || null, vociViste: state?.seen ? Object.keys(state.seen).length : 0 });
     } catch (e) {
       return res.status(500).json({ ok: false, config, tabella: false, error: JSON.stringify(e), code: e.code || null, details: e.details || null, hint: e.hint || null });

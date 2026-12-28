@@ -42,5 +42,9 @@ export default async function handler(req, res) {
     if (sheet.ok) { synced++; await clearOverride(sb, o.sezione, o.codice); }
     else errors.push(`${o.sezione}: ${sheet.error}`);
   }
-  return res.status(200).json({ ok: errors.length === 0, configured: true, synced, errors });
+  const first = errors[0] || "";
+  const friendly = first.includes("non autorizzato")
+    ? "Sincronizzazione non riuscita: il segreto su Vercel è diverso da quello in Apps Script. Ricopialo uguale in tutti e due."
+    : first ? `Sincronizzazione non riuscita: ${first}` : undefined;
+  return res.status(200).json({ ok: errors.length === 0, configured: true, synced, errors, error: friendly });
 }
