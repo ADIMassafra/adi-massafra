@@ -23,8 +23,8 @@ export async function sheetsWrite(payload) {
     let body = {};
     try { body = JSON.parse(text); } catch { /* risposta non JSON: pagina di errore Google */ }
     if (!res.ok || !body.ok) {
-      const detail = body.error || (text.includes("accounts.google.com") || text.includes("ServiceLogin")
-        ? "Google chiede l'accesso: distribuzione Apps Script non pubblica"
+      const detail = body.error || (res.status === 401 || res.status === 403 || text.includes("accounts.google.com") || text.includes("ServiceLogin")
+        ? "Google blocca l'accesso (401): in Apps Script la distribuzione deve avere accesso Chiunque ed Esegui come Me"
         : `risposta Google ${res.status}`);
       return { ok: false, configured: true, status: res.status, error: detail };
     }
