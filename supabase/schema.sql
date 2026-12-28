@@ -401,3 +401,8 @@ select cron.schedule(
   );
   $$
 );
+
+-- Permessi notifiche push per il server dell app.
+grant all on public.push_subscriptions to service_role;
+grant all on public.push_state to service_role;
+grant usage, select on all sequences in schema public to service_role;

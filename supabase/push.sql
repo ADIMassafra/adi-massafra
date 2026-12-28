@@ -44,3 +44,8 @@ select cron.schedule(
   );
   $$
 );
+
+-- Permessi per il server dell'app (senza: "permission denied").
+grant all on public.push_subscriptions to service_role;
+grant all on public.push_state to service_role;
+grant usage, select on all sequences in schema public to service_role;
