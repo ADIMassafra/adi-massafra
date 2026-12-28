@@ -174,8 +174,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
 
   if (!supabaseConfigured) {
     return (
-      <main className="section">
-        <h2>Impostazioni</h2>
+      <main className="section admin">
         <p className="empty">Supabase non è ancora collegato: segui la guida nel file README del progetto
           (crea il progetto Supabase, esegui lo schema SQL e imposta le variabili su Vercel).</p>
       </main>
@@ -183,7 +182,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }
   if (recovery && user) {
     return (
-      <main className="section">
+      <main className="section admin">
         <h2>Imposta la nuova password</h2>
         <p>Hai aperto il link di recupero per {user}: scegli la nuova password.</p>
         {passwordForm}
@@ -192,8 +191,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }
   if (!user) {
     return (
-      <main className="section">
-        <h2>Impostazioni</h2>
+      <main className="section admin">
         <div className="form">
           <label>Email<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label>
           <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
@@ -203,7 +201,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             if (error) setMsg('Accesso non riuscito: controlla email e password.');
             else { setMsg(''); void refreshAuth(); }
           }}>Accedi</button>
-          <button className="toggle" onClick={async () => {
+          <button className="admin-secondary" onClick={async () => {
             if (!email.trim()) { setMsg('Scrivi prima la tua email, poi tocca “Password dimenticata?”.'); return; }
             const { error } = await supabase!.auth.resetPasswordForEmail(email.trim(), {
               redirectTo: `${window.location.origin}/?sezione=admin`,
@@ -214,7 +212,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 : 'Invio non riuscito: riprova tra poco.')
               : 'Ti abbiamo inviato un’email con il link per impostare una nuova password: controlla anche la posta indesiderata.');
           }}>Password dimenticata?</button>
-          <button className="toggle" onClick={async () => {
+          <button className="admin-secondary" onClick={async () => {
             if (!email.trim() || password.length < 6) {
               setMsg('Per il primo accesso scrivi email e una password di almeno 6 caratteri, poi tocca di nuovo.'); return;
             }
@@ -230,13 +228,11 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }
   if (!isAdmin) {
     return (
-      <main className="section">
-        <h2>Impostazioni</h2>
-        <p className="empty">Sei collegato come {user}, ma questa email non è tra gli amministratori.
-          Aggiungila nella tabella admin_users di Supabase (vedi README).</p>
-        <h3>Cambia password</h3>
-        {passwordForm}
-        <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
+      <main className="section admin">
+        <section className="admin-card"><p className="admin-desc">Sei collegato come {user}, ma questa email non è tra gli amministratori.
+          Aggiungila nella tabella admin_users di Supabase (vedi README).</p></section>
+        <section className="admin-card"><h3>Cambia password</h3>{passwordForm}</section>
+        <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </main>
     );
   }
@@ -257,23 +253,20 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   };
 
   return (
-    <main className="section">
-      <h2>Impostazioni</h2>
-      <p><small>Collegato come {user}. Le modifiche fatte qui si vedono in questa app;
-        i contenuti del foglio Google restano sincronizzati con l’app Muse.</small></p>
-      <button className="toggle" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
+    <main className="section admin">
+      <section className="admin-card admin-account">
+        <div><strong>{user}</strong><p className="admin-desc">Le modifiche fatte qui si vedono in questa app; i contenuti del foglio Google restano sincronizzati con l’app Muse.</p></div>
+        <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
+      </section>
       {msg && <div className="banner">{msg}</div>}
-
-      <h3>Cambia password</h3>
-      <p><small>Qui cambi la password del tuo account collaboratore ({user}).</small></p>
-      {passwordForm}
+      <section className="admin-card"><h3>Cambia password</h3>
+      <p className="admin-desc">Qui cambi la password del tuo account collaboratore.</p>
+      {passwordForm}</section>
 
       {isOwner && (
-        <>
+        <section className="admin-card">
           <h3>Collaboratori autorizzati</h3>
-          <p><small>Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori.
-            Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email
-            e sceglie la sua password.</small></p>
+          <p className="admin-desc">Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori. Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email e sceglie la sua password.</p>
           <div className="form">
             <label>Email del collaboratore
               <input type="email" value={nuovaEmail} onChange={(e) => setNuovaEmail(e.target.value)}
@@ -310,11 +303,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 )}
             </div>
           ))}
-        </>
+        </section>
       )}
-
-      <h3>Elenco iscritti</h3>
-      {iscrizioni.length === 0 && <p className="empty">Nessuna iscrizione.</p>}
+      <section className="admin-card"><h3>Elenco iscritti</h3>
+      {iscrizioni.length === 0 && <p className="admin-desc">Nessuna iscrizione.</p>}
       {iscrizioni.map((i) => (
         <div key={i.id} className="card">
           <strong>{i.programma_titolo}</strong> · {i.programma_data}<br />
@@ -336,10 +328,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             }}>Cancella</button>
           </div>
         </div>
-      ))}
-
-      <h3>Immagine Social da scaricare</h3>
-      <input type="file" accept="image/*" onChange={async (e) => {
+      ))}</section>
+      <section className="admin-card"><h3>Immagine Social da scaricare</h3>
+      <p className="admin-desc">Carica un’immagine, massimo 6 MB, qualità originale.</p>
+      <input className="admin-file" type="file" accept="image/*" onChange={async (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
         if (file.size > 6 * 1024 * 1024) { setMsg('Immagine troppo grande: massimo 6 MB, qualità originale.'); return; }
@@ -351,20 +343,19 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         setMsg('Immagine caricata.'); onSaved();
       }} />
       {contents.immagineSocial && (
-        <button className="toggle" onClick={async () => {
+        <button className="admin-exit" onClick={async () => {
           await saveOverride('immagine-social', 'immagine-social', {}, true);
           setMsg('Immagine rimossa da questa app.'); onSaved();
         }}>Rimuovi immagine</button>
-      )}
-
-      <h3>Contenuti</h3>
-      <div className="switch wrap">
+      )}</section>
+      <section className="admin-card"><h3>Contenuti</h3>
+      <div className="admin-sections">
         {SECTIONS.map((s) => (
           <button key={s.id} className={section.id === s.id ? 'active' : ''}
             onClick={() => { setSection(s); setEditing(null); }}>{s.label}</button>
         ))}
       </div>
-      <button className="primary" onClick={() => setEditing({})}>Aggiungi</button>
+      <button className="primary admin-add" onClick={() => setEditing({})}>Aggiungi</button>
       <div className="cards">
         {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item) => (
           <div key={String(item.codice)} className="card">
@@ -438,7 +429,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <button onClick={() => setEditing(null)}>Annulla</button>
           </div>
         </div>
-      )}
+      )}</section>
     </main>
   );
 }
