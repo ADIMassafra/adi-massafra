@@ -11,7 +11,7 @@ import { registerParticipation, saveOverride, supabase, uploadDiretteCover } fro
 import Admin, { AdminActions, ContentEditor } from './Admin';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, ArrowLeft, Eye, EyeOff, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -55,6 +55,7 @@ function useSeen(contents: Contents, loadedOk: boolean) {
 
 const Badge = ({ n }: { n: number }) => n > 0 ? <span className="badge">Novità - {n}</span> : null;
 const Pill = () => <span className="pill">Novità</span>;
+const PinnedIcon = () => <span className="pin" aria-hidden="true"><Pin size={19} strokeWidth={2.2} /></span>;
 
 export default function App() {
   const [view, setView] = useState<View>(() => {
@@ -410,7 +411,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
     return (
       <main className="section">
         <article className={`card detail ${detail.straordinario ? 'pinned' : ''}`}>
-          {detail.straordinario && <span className="pin">📌</span>}
+          {detail.straordinario && <PinnedIcon />}
           <h2>{detail.attivita}</h2>
           <p className="when">🕐 {detail.ora} · {fmtDate(detail.data)}</p>
           {detail.icone.length > 0 && (
@@ -497,7 +498,7 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
           <article key={p.codice} id={`prog-${p.codice}`}
             className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''} ${selectedDate === p.data ? 'selected-day' : ''}`}
             onClick={() => openProgramme(p)}>
-            {p.straordinario && <span className="pin">📌</span>}
+            {p.straordinario && <PinnedIcon />}
             <div className="card-row">
               <span className="when">🕐 {p.ora}</span>
               <strong>{p.attivita}</strong>
@@ -588,7 +589,7 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader, isAdmin, onSave
     return (
       <main className="section">
         <article className="detail-plain">
-          {detail.importante && <span className="pin">📌</span>}
+          {detail.importante && <PinnedIcon />}
           {showDate && detail.data && <small>{fmtDate(detail.data)}</small>}
           <h2>{detail.titolo}</h2>
           <p className="note">{detail.testo}</p>
@@ -605,7 +606,7 @@ function Comunicazioni({ items, isNew, mark, showDate, onHeader, isAdmin, onSave
         {items.map((n) => (
           <article key={n.codice} className={`card ${n.importante ? 'pinned' : ''}`}
             onClick={() => { mark(n.codice, n.aggiornato); setDetail(n); }}>
-            {n.importante && <span className="pin">📌</span>}
+            {n.importante && <PinnedIcon />}
             {showDate && n.data && <small>{fmtDate(n.data)}</small>}
             <div className="card-row"><strong>{n.titolo}</strong>{isNew(n.codice, n.aggiornato) && <Pill />}</div>
             {isAdmin && <AdminActions sectionId="comunicazioni" item={n as unknown as Record<string, unknown>}
