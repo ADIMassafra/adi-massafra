@@ -510,3 +510,12 @@ button:disabled{opacity:.6}
 
 /* Badge Novità Programmi: in alto a destra, in linea con Menù/Indietro */
 .topbar-badge{margin-left:auto;position:relative;z-index:1;flex-shrink:0;cursor:pointer}
+
+/* Giorno straordinario nel calendario: colore nettamente distinto
+   dai giorni abituali (sfondo rossastro + contorno rosso + numero marcato) */
+.cal-day.straordinario{background:#f3c1b4;outline:2px solid #b42318;outline-offset:-2px;border-radius:.75rem;color:#5f150e;font-weight:700}
+.cal-day.straordinario.selected{background:#eda894;outline:3px solid #b42318;outline-offset:-3px}
+@media (prefers-color-scheme: dark){
+  .cal-day.straordinario{background:#6e2418;outline-color:#ff8a7a;color:#ffe3dc}
+  .cal-day.straordinario.selected{background:#84301f;outline-color:#ff8a7a}
+}
