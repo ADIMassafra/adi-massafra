@@ -547,10 +547,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 ? <><strong className="person-name">{lettore.nome} {lettore.cognome}</strong>
                     <p className="person-email">{lettore.email}</p></>
                 : <strong>{lettore.email}</strong>}
-              <p className="admin-desc">{lettore.deviceRegistered
-                ? '1 dispositivo collegato'
-                : 'Nessun dispositivo collegato: il primo accesso collegherà quel dispositivo.'}</p>
-              <div className="contact-actions">
+              <div className="contact-actions reader-actions">
                 {copyEmailButton(lettore.email)}
                 <button disabled={lettoriBusy || !lettore.deviceRegistered} onClick={async () => {
                   if (!confirm(`Reset dispositivo per ${lettore.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;

@@ -600,3 +600,10 @@ button:disabled{opacity:.6}
    email sotto (anteprima approvata da Ezio, 2026-12-29). */
 .person-name{display:block;font-family:Georgia,"Times New Roman",serif;font-size:1.3rem;line-height:1.2;overflow-wrap:anywhere}
 .person-email{margin:.25rem 0 0;color:var(--dim);overflow-wrap:anywhere}
+
+/* Scheda lettore autorizzato: Copia email, Reset dispositivo e Rimuovi
+   sempre su un solo rigo (richiesta Ezio, 2026-12-29). */
+.reader-actions{flex-wrap:nowrap;gap:.4rem}
+.reader-actions button{flex:1 1 auto;min-width:0;white-space:nowrap;padding:.45rem .5rem;font-size:.82rem}
+.reader-actions button svg{flex:0 0 auto;width:14px;height:14px}
+@media(max-width:380px){.reader-actions{gap:.3rem}.reader-actions button{padding:.45rem .35rem;font-size:.76rem}}
