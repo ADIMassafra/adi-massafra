@@ -26,7 +26,12 @@ body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, san
 a { color: var(--accent); }
 button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .font-book, .home h1, .menu-label, .verse-text { font-family: Georgia, "Times New Roman", serif; }
-.app { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem .5rem; min-height: 100dvh; }
+/* Spazio di scroll in fondo a ogni pagina/sezione (Ezio, 2026-12-29):
+   il pulsante galleggiante "Anteprima lettori" in basso a destra non deve
+   coprire l'ultimo contenuto (es. "Elimina" in Programmi): con questo
+   padding si può scorrere un po' più giù finché resta libero sopra il
+   pulsante, in tutti i menù, dettagli, moduli e Impostazioni. */
+.app { max-width: 42rem; margin: 0 auto; padding: 1.5rem 1rem calc(140px + env(safe-area-inset-bottom)); min-height: 100dvh; }
 @media (min-width: 640px) { .app { padding-left: 1.25rem; padding-right: 1.25rem; } }
 .loading, .empty { color: var(--dim); text-align: center; padding: 24px 0; }
 .success { background: #e6f4ea; color: #14532d; border-radius: 10px; padding: 10px 14px; margin: 10px 0; }
