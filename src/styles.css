@@ -5,6 +5,8 @@
   --border: #e3d3ae; --accent: #8a5f0e; --on-accent: #fffaf0;
   --novita: #b42318; --on-novita: #ffffff;
   --straordinario-bg: #f9dfae; --straordinario-border: #b42318;
+  --straordinario-card-bg: #f6dde1; --straordinario-card-border: #7a1f2b;
+  --straordinario-card-text: #651a26;
   --ok: #0f766e; --ok-bg: #15803d; --on-ok: #ffffff; --radius: 14px;
   --cream: var(--bg); --gold: var(--accent); --gold-dark: var(--accent);
   --bronze: var(--text); --ink: var(--text); --muted: var(--dim);
@@ -15,6 +17,8 @@
     --bg: #1c1508; --surface: #2a2010; --text: #f5ead2; --dim: #c2ab7d;
     --border: #4a3a1c; --accent: #d9a93c; --on-accent: #241a05;
     --novita: #d92d20; --straordinario-bg: #54360a; --straordinario-border: #e8b84b; --ok: #2dd4bf;
+    --straordinario-card-bg: #4a1620; --straordinario-card-border: #d98a97;
+    --straordinario-card-text: #f3c3cb;
   }
 }
 * { box-sizing: border-box; }
@@ -511,11 +515,16 @@ button:disabled{opacity:.6}
 /* Badge Novità Programmi: in alto a destra, in linea con Menù/Indietro */
 .topbar-badge{margin-left:auto;position:relative;z-index:1;flex-shrink:0;cursor:pointer}
 
-/* Giorno straordinario nel calendario: colore nettamente distinto
-   dai giorni abituali (sfondo blu + contorno blu, uguale alle app Muse + numero marcato) */
-.cal-day.straordinario{background:#bcd6fb;outline:2px solid #1e40af;outline-offset:-2px;border-radius:.75rem;color:#172554;font-weight:700}
-.cal-day.straordinario.selected{background:#bcd6fb;outline:3px solid #b42318;outline-offset:-3px}
+/* Programma straordinario in Bordeaux (scelta Ezio, 2026-12-29): giorno nel
+   calendario e scheda sotto (elenco e dettaglio) dello stesso colore.
+   .card.pinned copre anche le Comunicazioni importanti, coerenti.
+   Contorno rosso di selezione, puntino rosso Novità, icone sotto il giorno
+   e cerchio della puntina restano invariati. */
+.cal-day.straordinario{background:var(--straordinario-card-bg);outline:2px solid var(--straordinario-card-border);outline-offset:-2px;border-radius:.75rem;color:var(--straordinario-card-text);font-weight:700}
+.cal-day.straordinario.selected{background:var(--straordinario-card-bg);outline:3px solid #b42318;outline-offset:-3px}
+.card.pinned{background:var(--straordinario-card-bg);border-color:var(--straordinario-card-border)}
+.card.pinned .when{color:var(--straordinario-card-text)}
+.card .pin,.detail-plain .pin{border-color:var(--straordinario-card-border);color:var(--straordinario-card-text)}
 @media (prefers-color-scheme: dark){
-  .cal-day.straordinario{background:#1d4e89;outline-color:#93c5fd;color:#dbeafe}
-  .cal-day.straordinario.selected{background:#1d4e89;outline-color:#ff8a7a}
+  .cal-day.straordinario.selected{outline-color:#ff8a7a}
 }
