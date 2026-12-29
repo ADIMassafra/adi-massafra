@@ -47,6 +47,32 @@ export async function saveOverride(sezione: string, codice: string, dati: Record
   if (!res.ok || !body.ok) throw new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.');
 }
 
+/** Riordino Contatti/Social con le freccette, come nell'app Muse:
+ *  le due voci si scambiano di posto nel foglio Google condiviso,
+ *  senza badge Novità e senza notifica (l'"Aggiornato il" di ogni
+ *  riga resta quello di prima). */
+export async function reorderVoce(sezione: 'contatti' | 'social',
+  a: Record<string, unknown>, b: Record<string, unknown>) {
+  if (!supabase) throw new Error('Supabase non configurato');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo come collaboratore, poi riprova.');
+  const strip = (item: Record<string, unknown>) => {
+    const { codice: _c, aggiornato: _a, ...dati } = item;
+    return dati;
+  };
+  const res = await fetch('/api/save-content', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({
+      action: 'reorder', sezione,
+      a: { codice: String(a.codice), dati: strip(a), aggiornato: String(a.aggiornato ?? '') },
+      b: { codice: String(b.codice), dati: strip(b), aggiornato: String(b.aggiornato ?? '') },
+    }),
+  });
+  const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+  if (!res.ok || !body.ok) throw new Error(body.error || 'Spostamento non riuscito: riprova tra poco.');
+}
+
 /** Carica la copertina Dirette scelta dalla galleria e ne restituisce
  *  l'indirizzo pubblico. Passa da un indirizzo firmato creato dal
  *  server (solo collaboratori); se quello non risponde prova il

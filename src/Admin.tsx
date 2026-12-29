@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet } from 'lucide-react';
+import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet, ChevronUp, ChevronDown, Pencil, Trash2 } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
-import { fetchRegistrations, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
+import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
 import ElencoIscritti, { type Iscrizione } from './Iscritti';
 import { currentParams, updateNav } from './lib/nav';
 import type { Cancellazione } from './lib/supabase';
@@ -103,6 +103,21 @@ export async function eliminaVoce(sectionId: string, item: Record<string, unknow
   if (!confirm('Eliminare questa voce?')) return false;
   await saveOverride(sectionId, String(item.codice), {}, true);
   return true;
+}
+
+// Freccette di posizionamento Contatti/Social, come nell'app Muse:
+// scambiano la voce con quella sopra/sotto, ordine salvato nel
+// foglio Google, senza badge Novità.
+export async function spostaVoce(sectionId: string, items: Record<string, unknown>[],
+  index: number, dir: -1 | 1, onSaved: () => void) {
+  const other = items[index + dir];
+  if (!other || (sectionId !== 'contatti' && sectionId !== 'social')) return;
+  try {
+    await reorderVoce(sectionId, items[index], other);
+    onSaved();
+  } catch (e) {
+    alert(e instanceof Error ? e.message : 'Spostamento non riuscito: riprova tra poco.');
+  }
 }
 
 export default function Admin({ contents, onSaved }: { contents: Contents; onSaved: () => void }) {
@@ -444,15 +459,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       )}
       {!editing && <>
       <div className="cards">
-        {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item) => (
+        {items.slice(0, section.id === 'cantici' ? 30 : 200).map((item, index) => (
           <div key={String(item.codice)} className="card">
             <div className="card-row"><strong>{section.title(item)}</strong></div>
-            <div className="contact-actions">
-              <button onClick={() => setEditing({ ...item })}>Modifica</button>
-              <button onClick={async () => {
-                if (await eliminaVoce(section.id, item)) onSaved();
-              }}>Elimina</button>
-            </div>
+            <AdminActions sectionId={section.id} item={item}
+              onEdit={() => setEditing({ ...item })} onSaved={onSaved}
+              onMoveUp={section.id === 'contatti' || section.id === 'social'
+                ? () => void spostaVoce(section.id, items, index, -1, onSaved) : undefined}
+              onMoveDown={section.id === 'contatti' || section.id === 'social'
+                ? () => void spostaVoce(section.id, items, index, 1, onSaved) : undefined}
+              moveUpDisabled={index === 0} moveDownDisabled={index === items.length - 1} />
           </div>
         ))}
       </div>
@@ -587,16 +603,27 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
   );
 }
 
-export function AdminActions({ sectionId, item, onEdit, onSaved }: {
+export function AdminActions({ sectionId, item, onEdit, onSaved,
+  onMoveUp, onMoveDown, moveUpDisabled, moveDownDisabled }: {
   sectionId: string; item: Record<string, unknown>;
   onEdit: () => void; onSaved: () => void;
+  onMoveUp?: () => void; onMoveDown?: () => void;
+  moveUpDisabled?: boolean; moveDownDisabled?: boolean;
 }) {
   return (
     <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
-      <button onClick={onEdit}>Modifica</button>
+      {onMoveUp && (
+        <button className="move-btn" aria-label="Sposta su" title="Sposta su"
+          disabled={moveUpDisabled} onClick={onMoveUp}><ChevronUp size={20} /></button>
+      )}
+      {onMoveDown && (
+        <button className="move-btn" aria-label="Sposta giù" title="Sposta giù"
+          disabled={moveDownDisabled} onClick={onMoveDown}><ChevronDown size={20} /></button>
+      )}
+      <button onClick={onEdit}><Pencil size={16} /> Modifica</button>
       <button onClick={async () => {
         if (await eliminaVoce(sectionId, item)) onSaved();
-      }}>Elimina</button>
+      }}><Trash2 size={16} /> Elimina</button>
     </div>
   );
 }

@@ -47,6 +47,41 @@ export default async function handler(req, res) {
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
   const { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
+  // Riordino Contatti/Social con le freccette, come nell'app Muse:
+  // le due voci si scambiano i dati nel foglio condiviso, ma ogni
+  // riga conserva il suo "Aggiornato il": nessun badge Novità e
+  // nessuna notifica per il solo cambio di posizione.
+  if (req.body?.action === "reorder") {
+    const campi = {
+      contatti: ["nome", "cognome", "ruolo", "telefono", "cellulare", "email", "indirizzo", "sito", "canaleWhatsapp", "note"],
+      social: ["nome", "dettaglio", "link", "tipo"],
+    }[sezione];
+    const { a, b } = req.body;
+    if (!campi || !a?.codice || !b?.codice) {
+      return res.status(400).json({ ok: false, error: "dati mancanti" });
+    }
+    const pick = (d) => Object.fromEntries(campi.map((k) => [k, d?.[k] ?? ""]));
+    const rows = [
+      { sezione, codice: String(a.codice), dati: pick(b.dati), eliminato: false, aggiornato_il: String(a.aggiornato || "") },
+      { sezione, codice: String(b.codice), dati: pick(a.dati), eliminato: false, aggiornato_il: String(b.aggiornato || "") },
+    ];
+    const sb2 = adminClient();
+    if (sheetsConfigured()) {
+      const results = [];
+      for (const r of rows) {
+        results.push(await sheetsWrite({
+          action: "content", sezione, codice: r.codice, dati: r.dati,
+          eliminato: false, aggiornato: r.aggiornato_il,
+        }));
+      }
+      if (results.every((r) => r.ok)) {
+        for (const r of rows) await clearOverride(sb2, sezione, r.codice);
+        return res.status(200).json({ ok: true, sheet: true });
+      }
+    }
+    for (const r of rows) await storeOverride(sb2, r);
+    return res.status(200).json({ ok: true, sheet: false });
+  }
   if (!sezione || !codice) return res.status(400).json({ ok: false, error: "dati mancanti" });
   const row = {
     sezione, codice, dati: dati || {}, eliminato: Boolean(eliminato),

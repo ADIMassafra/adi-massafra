@@ -8,10 +8,10 @@ import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
 import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
-import Admin, { AdminActions, ContentEditor } from './Admin';
+import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronRight } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -1147,7 +1147,10 @@ function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader
     return (
       <main className="section">
         <article className="card detail">
-          <h2>{open.nome} {open.cognome}</h2>
+          <div className="contact-head">
+            <span className="contact-icon" aria-hidden="true"><BookUser size={26} /></span>
+            <h2>{open.nome} {open.cognome}</h2>
+          </div>
           {rows.filter(([, v]) => v).map(([k, v]) => <p key={k}><strong>{k}:</strong> {v}</p>)}
           {open.canaleWhatsapp && (
             <p><strong>Canale WhatsApp:</strong>{' '}
@@ -1171,14 +1174,21 @@ function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader
     <main className="section">
       {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi contatto</button>}
       <div className="cards">
-        {items.map((c) => (
-          <article key={c.codice} className="card" onClick={() => { mark(c.codice, c.aggiornato); setOpen(c); }}>
-            <div className="card-row">
-              <strong>{c.nome} {c.cognome}</strong>
-              {c.ruolo && <span>{c.ruolo}</span>}
+        {items.map((c, index) => (
+          <article key={c.codice} className="card contact-card" onClick={() => { mark(c.codice, c.aggiornato); setOpen(c); }}>
+            <div className="contact-head">
+              <span className="contact-icon" aria-hidden="true"><BookUser size={26} /></span>
+              <div className="contact-body">
+                <strong>{c.nome} {c.cognome}</strong>
+                {c.ruolo && <span className="contact-role"><Briefcase size={17} /> {c.ruolo}</span>}
+              </div>
+              <ChevronRight className="contact-chevron" size={24} aria-hidden="true" />
             </div>
             {isAdmin && <AdminActions sectionId="contatti" item={c as unknown as Record<string, unknown>}
-              onEdit={() => setEditing({ ...c })} onSaved={onSaved} />}
+              onEdit={() => setEditing({ ...c })} onSaved={onSaved}
+              onMoveUp={() => void spostaVoce('contatti', items as unknown as Record<string, unknown>[], index, -1, onSaved)}
+              onMoveDown={() => void spostaVoce('contatti', items as unknown as Record<string, unknown>[], index, 1, onSaved)}
+              moveUpDisabled={index === 0} moveDownDisabled={index === items.length - 1} />}
           </article>
         ))}
         {items.length === 0 && <p className="empty">Nessun contatto.</p>}
@@ -1225,7 +1235,7 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark, isAdmin, onS
     <main className="section">
       {isAdmin && <button className="primary add-btn" onClick={() => setEditing({})}>+ Aggiungi social</button>}
       <div className="cards">
-        {items.map((s) => {
+        {items.map((s, index) => {
           const icon = SOCIAL_ICONS[s.tipo] || SOCIAL_ICONS[s.nome.toLowerCase()];
           return (
             <div key={s.codice} className="card social-card-wrap">
@@ -1241,7 +1251,10 @@ function SocialSection({ items, immagine, immagineAgg, isNew, mark, isAdmin, onS
               {isNew(s.codice, s.aggiornato) && <Pill />}
             </a>
             {isAdmin && <AdminActions sectionId="social" item={s as unknown as Record<string, unknown>}
-              onEdit={() => setEditing({ ...s })} onSaved={onSaved} />}
+              onEdit={() => setEditing({ ...s })} onSaved={onSaved}
+              onMoveUp={() => void spostaVoce('social', items as unknown as Record<string, unknown>[], index, -1, onSaved)}
+              onMoveDown={() => void spostaVoce('social', items as unknown as Record<string, unknown>[], index, 1, onSaved)}
+              moveUpDisabled={index === 0} moveDownDisabled={index === items.length - 1} />}
             </div>
           );
         })}
