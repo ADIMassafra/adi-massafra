@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Minus, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { fetchRegistrations, registerParticipation, registrationAdmin } from './lib/supabase';
 
@@ -14,8 +14,49 @@ const dataIt = (d: string) => {
   return t.charAt(0).toUpperCase() + t.slice(1);
 };
 
-// Pagina "Elenco iscritti" identica all'app Muse (screenshot Ezio
-// 2026-12-28): data e ora, titolo grande, nome programma, card totale,
+// Testo sempre su una sola riga: parte dalla misura massima della sua
+// classe e, se è più largo del contenitore, riduce il carattere in
+// proporzione finché entra tutto (niente a capo, niente taglio).
+// Si riadatta a ogni cambio di larghezza (rotazione, finestra) e di testo.
+function OneLine({ as: Tag, className, children }: {
+  as: 'h3' | 'p'; className: string; children: string;
+}) {
+  const ref = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    let lastWidth = -1;
+    const fit = (force = false) => {
+      const width = el.clientWidth;
+      if (!width || (!force && width === lastWidth)) return;
+      lastWidth = width;
+      el.style.fontSize = '';
+      let size = parseFloat(getComputedStyle(el).fontSize);
+      // Riduce finché il testo entra tutto nella larghezza disponibile.
+      for (let i = 0; i < 4 && el.scrollWidth > width; i++) {
+        size = size * (width / el.scrollWidth) * 0.99;
+        el.style.fontSize = `${size}px`;
+      }
+    };
+    fit(true);
+    const ro = new ResizeObserver(() => fit());
+    ro.observe(el);
+    let cancelled = false;
+    document.fonts?.ready
+      .then(() => { if (!cancelled) fit(true); })
+      .catch(() => { /* carattere di sistema: la misura resta valida */ });
+    return () => { cancelled = true; ro.disconnect(); };
+  }, [children]);
+  return (
+    <Tag ref={(node: HTMLElement | null) => { ref.current = node; }} className={className}>
+      {children}
+    </Tag>
+  );
+}
+
+// Pagina "Elenco iscritti" (screenshot Ezio 2026-12-28, titoli invertiti
+// 2026-12-29): data e ora, nome attività grande, "Elenco iscritti"
+// piccolo sotto — entrambi sempre su una sola riga — card totale,
 // pulsante dorato "+ Aggiungi iscritto", schede persona con − numero +,
 // Cancella e "Aggiorna elenco". Usata sia dal programma (Programmi →
 // Elenco iscritti) sia da Impostazioni → Elenco iscritti, così il
@@ -88,8 +129,8 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
   return (
     <div className="iscritti-group">
       <p className="iscritti-date">{dataIt(data)}{ora ? ` · ore ${ora}` : ''}</p>
-      <h3>Elenco iscritti</h3>
-      <p className="iscritti-programme">{titolo}</p>
+      <OneLine as="h3" className="iscritti-programme">{titolo}</OneLine>
+      <OneLine as="p" className="iscritti-subtitle">Elenco iscritti</OneLine>
       <div className="card iscritti-total">
         <strong>Totale: {totale} {totale === 1 ? 'persona' : 'persone'}</strong>
         <span>{voci.length} {voci.length === 1 ? 'iscrizione' : 'iscrizioni'}</span>

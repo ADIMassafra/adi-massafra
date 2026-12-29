@@ -429,8 +429,13 @@ button:disabled{opacity:.6}
 .iscritti-page{display:flex;flex-direction:column;gap:1.5rem}
 .iscritti-group{display:flex;flex-direction:column;gap:.875rem}
 .iscritti-date{color:var(--dim);font-weight:600}
-.iscritti-group h3{font-family:Georgia,"Times New Roman",serif;font-size:2.25rem;line-height:1.15;font-weight:700}
-.iscritti-programme{font-size:1.125rem;font-weight:700}
+/* Titoli invertiti (2026-12-29): attività grande sopra, "Elenco
+   iscritti" piccolo sotto; entrambi sempre su una sola riga, con il
+   carattere ridotto in proporzione da OneLine (Iscritti.tsx) quando
+   il nome attività è lungo. */
+.iscritti-programme{font-family:Georgia,"Times New Roman",serif;font-size:2.25rem;line-height:1.15;font-weight:700}
+.iscritti-subtitle{font-size:1.125rem;font-weight:700}
+.iscritti-programme,.iscritti-subtitle{white-space:nowrap;max-width:100%;overflow:hidden;overflow-x:clip;overflow-y:visible}
 .iscritti-total{display:flex;flex-direction:column;gap:.25rem;padding:1.125rem 1rem}
 .iscritti-total strong{font-size:1.375rem}.iscritti-total span{color:var(--dim)}
 .iscritti-add{display:flex;align-items:center;justify-content:center;gap:.5rem;width:100%}
@@ -446,8 +451,8 @@ button:disabled{opacity:.6}
 /* Elenco iscritti: misure screenshot Muse */
 .iscritti-group{gap:.75rem}
 .iscritti-date{font-size:1rem}
-.iscritti-group h3{margin:.25rem 0 0}
-.iscritti-programme{margin:0 0 .5rem}
+.iscritti-programme{margin:.25rem 0 0}
+.iscritti-subtitle{margin:0 0 .5rem}
 .iscritti-total{margin-top:.25rem}
 .iscritti-add{min-height:3.5rem;font-size:1.0625rem;border-radius:999px}
 .elenco-btn{align-self:flex-start;margin-top:.75rem}
