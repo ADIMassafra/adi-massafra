@@ -24,7 +24,7 @@ export default async function handler(req, res) {
 
     if (action === "list") return res.status(200).json({ ok: true, readers: await listReaders() });
     const result = action === "add"
-      ? await addReader(req.body?.email)
+      ? await addReader(req.body?.email, auth.token)
       : action === "reset-device"
         ? await resetReaderDevice(req.body?.email)
         : action === "remove"
@@ -33,6 +33,7 @@ export default async function handler(req, res) {
     if (result.error) return res.status(result.status).json({ ok: false, error: result.error });
     return res.status(200).json({ ok: true, email: result.email, readers: await listReaders() });
   } catch (e) {
+    console.error("reader-access:", e?.message || e);
     return res.status(500).json({ ok: false, error: "Accesso non verificato: riprova tra poco." });
   }
 }

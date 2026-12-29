@@ -3,7 +3,11 @@ import { adminClient } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
-const STATE_ID = 3;
+// id=6: gli altri id di push_state sono già usati (1 novità push,
+// 2 override contenuti, 3 iscrizioni di riserva, 4 annullamenti,
+// 5 lucchetto controllo). Condividere un id farebbe cancellare
+// i lettori dalle iscrizioni e viceversa.
+const STATE_ID = 6;
 
 const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
@@ -28,19 +32,36 @@ export async function requireUser(req) {
   return { email, token, isOwner: email === OWNER_EMAIL };
 }
 
-export async function isCollaborator(email) {
+export async function isCollaborator(email, token) {
   if (email === OWNER_EMAIL) return true;
+  // La chiave server (service_role) non ha il permesso di leggere
+  // admin_users in questo progetto Supabase: interrogandola da lì
+  // l'operazione fallisce con "permission denied" e autorizzare un
+  // lettore dava "Accesso non verificato". Come in _auth.js, si
+  // interroga con la sessione dell'utente collegato: il
+  // proprietario vede tutto l'elenco, un collaboratore vede la
+  // propria riga, un lettore non vede niente.
+  const anon = process.env.VITE_SUPABASE_ANON_KEY;
+  if (token && anon) {
+    const r = await fetch(`${URL_SB}/rest/v1/admin_users?select=email`, {
+      headers: { apikey: anon, Authorization: `Bearer ${token}` },
+    });
+    if (r.ok) {
+      const rows = await r.json().catch(() => []);
+      return Array.isArray(rows) && rows.some((row) => cleanEmail(row.email) === email);
+    }
+  }
   const sb = adminClient();
-  const { data, error } = await sb.from("admin_users").select("email").ilike("email", email).limit(1);
-  if (error) throw error;
-  return Boolean(data?.length);
+  const { data, error } = await sb.from("admin_users").select("email").limit(1000);
+  if (error) return false;
+  return (data || []).some((row) => cleanEmail(row.email) === email);
 }
 
 async function readState(sb) {
   const { data, error } = await sb.from("push_state").select("seen,aggiornato_il").eq("id", STATE_ID).maybeSingle();
   if (error) throw error;
   const readers = data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
-  return { readers, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  return { readers, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -54,13 +75,13 @@ async function updateReaders(mutator) {
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { readers }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { readers }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -75,7 +96,7 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(device)) {
     return { error: "dispositivo non riconosciuto", status: 400, code: "device" };
   }
-  if (await isCollaborator(auth.email)) {
+  if (await isCollaborator(auth.email, auth.token)) {
     return { ...auth, role: auth.isOwner ? "owner" : "collaborator" };
   }
   const hash = deviceHash(auth.email, device);
@@ -126,10 +147,10 @@ export async function listReaders() {
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-export async function addReader(rawEmail) {
+export async function addReader(rawEmail, token) {
   const email = cleanEmail(rawEmail);
   if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
-  if (await isCollaborator(email)) {
+  if (await isCollaborator(email, token)) {
     return { error: "Questa email è già proprietario o collaboratore: entra già nell’app.", status: 409 };
   }
   return updateReaders((readers) => {
