@@ -507,3 +507,6 @@ button:disabled{opacity:.6}
 
 /* Nota accesso collaboratori: una sola riga, senza nomi (Ezio, 2026-12-29) */
 .login-note{white-space:nowrap;font-size:clamp(.64rem,3.2vw,.875rem);line-height:1.375;letter-spacing:-.01em;color:var(--text);max-width:100%;overflow:hidden}
+
+/* Badge Novità Programmi: in alto a destra, in linea con Menù/Indietro */
+.topbar-badge{margin-left:auto;position:relative;z-index:1;flex-shrink:0;cursor:pointer}

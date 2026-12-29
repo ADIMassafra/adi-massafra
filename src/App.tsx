@@ -149,9 +149,12 @@ export default function App() {
   // Wrap the setter: passing a callback straight to setHeaderBack would make
   // React invoke it as a state updater, closing the detail immediately.
   const setHeader = useCallback((f: (() => void) | null) => setHeaderBack(() => f), []);
+  // Badge Novità Programmi: in alto a destra, in linea con Menù/Indietro.
+  const [headerBadge, setHeaderBadgeState] = useState<{ n: number; onClick: () => void } | null>(null);
+  const setHeaderBadge = useCallback((b: { n: number; onClick: () => void } | null) => setHeaderBadgeState(b), []);
   const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
   const go = (v: View) => {
-    setHeaderBack(null); setView(v); window.scrollTo(0, 0);
+    setHeaderBack(null); setHeaderBadgeState(null); setView(v); window.scrollTo(0, 0);
     // L'URL segue la navigazione: al pull-to-refresh si resta qui.
     updateNav({ sezione: v === 'home' ? null : v, dettaglio: null, elenco: null,
       cartella: null, pagina: null, modo: null, giorno: null, mese: null,
@@ -164,6 +167,9 @@ export default function App() {
         <header className="topbar">
           <button className="back" onClick={() => headerBack ? headerBack() : go('home')}><ArrowLeft size={16} aria-hidden /> {headerBack ? 'Indietro' : 'Menù'}</button>
           <span className="topbar-title">{sectionTitle[view]}</span>
+          {view === 'programmi' && headerBadge && (
+            <button className="badge badge-btn topbar-badge" onClick={headerBadge.onClick}>Novità - {headerBadge.n}</button>
+          )}
         </header>
       )}
       {error && <div className="error">{error}</div>}
@@ -173,7 +179,7 @@ export default function App() {
         <Home counts={counts} onGo={go} isAdmin={showAdmin} />
       )}
       {view === 'programmi' && (
-        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
+        <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} onHeaderBadge={setHeaderBadge} isAdmin={showAdmin} onSaved={() => void load()} />
       )}
       {view === 'comunicazioni' && (
         <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
@@ -337,7 +343,8 @@ function EditorView({ sectionId, initial, onDone, onCancel }: {
   return <main className="section"><ContentEditor sectionId={sectionId} initial={initial} onDone={onDone} onCancel={onCancel} /></main>;
 }
 
-function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
+function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin, onSaved }: { onHeader:(f:(()=>void)|null)=>void;
+  onHeaderBadge:(b:{ n: number; onClick: () => void } | null)=>void;
   items: Programme[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; today: string;
 } & AdminProps) {
@@ -398,6 +405,15 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
     setTimeout(() => document.getElementById(`prog-${p.codice}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
   };
 
+  // Badge in alto a destra nella barra Menù (non più sopra il calendario):
+  // visibile solo nell'elenco, toccandolo salta alla prima novità.
+  useEffect(() => {
+    onHeaderBadge(!editing && !detail && !elenco && unread.length > 0
+      ? { n: unread.length, onClick: jumpUnread } : null);
+    return () => onHeaderBadge(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unread.length, editing, detail, elenco, onHeaderBadge]);
+
   if (editing) return <EditorView sectionId="programmi" initial={editing}
     onDone={() => { setEditing(null); setDetail(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (elenco && isAdmin) {
@@ -440,9 +456,6 @@ function Programmi({ items, isNew, mark, today, onHeader, isAdmin, onSaved }: { 
 
   return (
     <main className="section">
-      <div className="section-head">
-          {unread.length > 0 && <button className="badge badge-btn" onClick={jumpUnread}>Novità - {unread.length}</button>}
-      </div>
       <div className="calendar">
         <div className="cal-head">
           <button onClick={() => moveMonth(-1)} aria-label="Mese precedente">‹</button>
