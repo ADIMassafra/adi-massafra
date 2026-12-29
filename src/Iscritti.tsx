@@ -15,13 +15,18 @@ const dataIt = (d: string) => {
 };
 
 // Testo sempre su una sola riga: parte dalla misura massima della sua
-// classe e, se è più largo del contenitore, riduce il carattere in
-// proporzione finché entra tutto (niente a capo, niente taglio).
-// Si riadatta a ogni cambio di larghezza (rotazione, finestra) e di testo.
-function OneLine({ as: Tag, className, children }: {
-  as: 'h3' | 'p'; className: string; children: string;
+// classe (o da maxFontPx, se più piccola) e, se è più largo del
+// contenitore, riduce il carattere in proporzione finché entra tutto
+// (niente a capo, niente taglio). Si riadatta a ogni cambio di
+// larghezza (rotazione, finestra) e di testo, e comunica la misura
+// finale con onFit.
+function OneLine({ as: Tag, className, maxFontPx, onFit, children }: {
+  as: 'h3' | 'p'; className: string;
+  maxFontPx?: number; onFit?: (px: number) => void; children: string;
 }) {
   const ref = useRef<HTMLElement | null>(null);
+  const onFitRef = useRef(onFit);
+  onFitRef.current = onFit;
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -32,11 +37,16 @@ function OneLine({ as: Tag, className, children }: {
       lastWidth = width;
       el.style.fontSize = '';
       let size = parseFloat(getComputedStyle(el).fontSize);
+      if (maxFontPx != null && maxFontPx < size) {
+        size = maxFontPx;
+        el.style.fontSize = `${size}px`;
+      }
       // Riduce finché il testo entra tutto nella larghezza disponibile.
       for (let i = 0; i < 4 && el.scrollWidth > width; i++) {
         size = size * (width / el.scrollWidth) * 0.99;
         el.style.fontSize = `${size}px`;
       }
+      onFitRef.current?.(Math.round(size * 100) / 100);
     };
     fit(true);
     const ro = new ResizeObserver(() => fit());
@@ -46,7 +56,7 @@ function OneLine({ as: Tag, className, children }: {
       .then(() => { if (!cancelled) fit(true); })
       .catch(() => { /* carattere di sistema: la misura resta valida */ });
     return () => { cancelled = true; ro.disconnect(); };
-  }, [children]);
+  }, [children, maxFontPx]);
   return (
     <Tag ref={(node: HTMLElement | null) => { ref.current = node; }} className={className}>
       {children}
@@ -73,6 +83,9 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
   const [people, setPeople] = useState(1);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  // Misura effettiva del nome attività (ridotta se il nome è lungo):
+  // "Elenco iscritti" resta sempre la metà, quindi sempre più piccolo.
+  const [titoloPx, setTitoloPx] = useState<number | null>(null);
   // Numero partecipanti: aggiornamento istantaneo a schermo, salvataggio
   // in sottofondo dopo una breve pausa (niente attesa né ricarica elenco
   // a ogni tocco su −/+).
@@ -129,8 +142,9 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
   return (
     <div className="iscritti-group">
       <p className="iscritti-date">{dataIt(data)}{ora ? ` · ore ${ora}` : ''}</p>
-      <OneLine as="h3" className="iscritti-programme">{titolo}</OneLine>
-      <OneLine as="p" className="iscritti-subtitle">Elenco iscritti</OneLine>
+      <OneLine as="h3" className="iscritti-programme" onFit={setTitoloPx}>{titolo}</OneLine>
+      <OneLine as="p" className="iscritti-subtitle"
+        maxFontPx={titoloPx != null ? titoloPx / 2 : undefined}>Elenco iscritti</OneLine>
       <div className="card iscritti-total">
         <strong>Totale: {totale} {totale === 1 ? 'persona' : 'persone'}</strong>
         <span>{voci.length} {voci.length === 1 ? 'iscrizione' : 'iscrizioni'}</span>
