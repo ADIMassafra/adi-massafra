@@ -413,7 +413,7 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
       {code === 'device'
         ? 'Questo account è già collegato a un altro dispositivo. Per cambiare dispositivo chiedi il reset al responsabile.'
         : code === 'pending'
-          ? 'Richiesta inviata: appena il responsabile ti autorizza, ti arriva un’email con il link per entrare. Aprilo sul dispositivo che userai.'
+          ? 'Attendi autorizzazione: appena il responsabile ti autorizza, ti arriva un’email con il link per entrare. Aprilo sul dispositivo che userai.'
           : code === 'rejected'
             ? 'La tua richiesta non è stata autorizzata. Parla con il responsabile.'
             : 'Questa email non è ancora autorizzata. Chiedi l’autorizzazione al responsabile.'}
@@ -490,14 +490,44 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
       return;
     }
     setBusy(true); setMsg('');
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail, password,
-      options: { data: { nome: nome.trim(), cognome: cognome.trim() } },
-    });
-    setBusy(false);
-    if (error) setMsg('Primo accesso non riuscito: forse hai già un account, prova ad accedere.');
-    else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi: la tua richiesta arriverà al responsabile.');
-    else onAuthenticated();
+    try {
+      // Nessuna email di conferma per i lettori: il server crea
+      // l'account già confermato e la richiesta arriva subito al
+      // responsabile, che vede nome e cognome e autorizza.
+      const res = await fetch('/api/reader-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'signup', nome: nome.trim(), cognome: cognome.trim(),
+          email: cleanEmail, password,
+        }),
+      });
+      const body = await res.json().catch(() => ({})) as {
+        ok?: boolean; error?: string; needsConfirmation?: boolean;
+      };
+      if (!res.ok || !body.ok) {
+        setMsg(body.error || 'Primo accesso non riuscito: riprova tra poco.');
+        return;
+      }
+      if (body.needsConfirmation) {
+        // Solo email già autorizzate come responsabile/collaboratore
+        // o lettore manuale: per loro resta la conferma via email,
+        // così nessuno può prendere l'accesso di un altro.
+        const { data, error } = await supabase.auth.signUp({
+          email: cleanEmail, password,
+          options: { data: { nome: nome.trim(), cognome: cognome.trim() } },
+        });
+        if (error) setMsg('Primo accesso non riuscito: forse hai già un account, prova ad accedere.');
+        else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi.');
+        else onAuthenticated();
+        return;
+      }
+      const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+      if (error) setMsg('Account creato: torna ad Accedi e usa la tua password.');
+      else onAuthenticated();
+    } catch {
+      setMsg('Primo accesso non riuscito: controlla la connessione e riprova.');
+    } finally { setBusy(false); }
   };
   const forgot = async () => {
     if (!supabase || !cleanEmail) { setMsg('Scrivi prima la tua email.'); return; }

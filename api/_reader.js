@@ -208,6 +208,126 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
 
 // Completamento nome/cognome per chi aveva già l'account prima di
 // questa funzione: una sola volta, poi non viene più chiesto.
+// Primo accesso lettore senza email di conferma: l'account viene
+// creato già confermato dal server (chiave segreta, mai nel browser)
+// e la richiesta compare subito al proprietario. Restano protette
+// dalla conferma email le email già autorizzate come proprietario,
+// collaboratore o lettore manuale: così nessuno può registrare
+// l'email di un responsabile e prenderne l'accesso.
+async function protectedEmail(email) {
+  if (email === OWNER_EMAIL) return true;
+  const sb = adminClient();
+  const [{ readers }, { data: pushState }] = await Promise.all([
+    readState(sb),
+    sb.from("push_state").select("seen").eq("id", 7).maybeSingle(),
+  ]);
+  if (readers[email]) return true;
+  const collaborators = Array.isArray(pushState?.seen?.collaborators)
+    ? pushState.seen.collaborators : [];
+  return collaborators.some((value) => cleanEmail(value) === email);
+}
+
+async function passwordState(email, password) {
+  const anon = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!anon) return "unknown";
+  try {
+    const r = await fetch(`${URL_SB}/auth/v1/token?grant_type=password`, {
+      method: "POST",
+      headers: { apikey: anon, "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+    });
+    if (r.ok) return "confirmed";
+    const body = await r.json().catch(() => ({}));
+    const code = String(body.error_code || body.code || body.error || "");
+    const message = String(body.msg || body.message || "");
+    if (code.includes("email_not_confirmed") || /email not confirmed/i.test(message)) {
+      return "unconfirmed";
+    }
+    return "invalid";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function recordRequest(email, nome, cognome) {
+  await updateState((readers, profiles, requests) => {
+    if (readers[email] || requests[email]?.status === "rejected") {
+      return { skipWrite: true, value: true };
+    }
+    profiles[email] = { nome, cognome };
+    requests[email] = {
+      status: "pending",
+      requestedAt: requests[email]?.requestedAt || new Date().toISOString(),
+      nome,
+      cognome,
+    };
+    return { value: true };
+  });
+}
+
+export async function signUpReader(rawNome, rawCognome, rawEmail, rawPassword) {
+  const nome = cleanName(rawNome);
+  const cognome = cleanName(rawCognome);
+  const email = cleanEmail(rawEmail);
+  const password = String(rawPassword || "");
+  if (!validName(nome)) return { error: "Inserisci il nome.", status: 400 };
+  if (!validName(cognome)) return { error: "Inserisci il cognome.", status: 400 };
+  if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
+  if (password.length < 6 || password.length > 72) {
+    return { error: "Scegli una password di almeno 6 caratteri.", status: 400 };
+  }
+
+  const state = await passwordState(email, password);
+  if (state === "confirmed") {
+    if (!(await protectedEmail(email))) await recordRequest(email, nome, cognome);
+    return { ok: true, email, existing: true };
+  }
+  if (await protectedEmail(email)) {
+    return { ok: true, email, needsConfirmation: true };
+  }
+
+  const sb = adminClient();
+  if (state === "unconfirmed") {
+    // Account creato prima di questa modifica e mai confermato:
+    // la password appena scritta è corretta, quindi si conferma
+    // dal server senza rimandare l'email.
+    let user = null;
+    for (let page = 1; page <= 20 && !user; page += 1) {
+      const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw error;
+      user = (data?.users || []).find((value) => cleanEmail(value.email) === email) || null;
+      if (!data?.users?.length || data.users.length < 1000) break;
+    }
+    if (!user) return { error: "Primo accesso non riuscito: riprova tra poco.", status: 500 };
+    const { error } = await sb.auth.admin.updateUserById(user.id, {
+      email_confirm: true,
+      user_metadata: { ...(user.user_metadata || {}), nome, cognome },
+    });
+    if (error) throw error;
+  } else {
+    const { error } = await sb.auth.admin.createUser({
+      email,
+      password,
+      email_confirm: true,
+      user_metadata: { nome, cognome },
+    });
+    if (error) {
+      const code = String(error.code || "");
+      if (code.includes("email_exists") || code.includes("user_already_exists")
+        || /already.*registered|already.*exists/i.test(String(error.message || ""))) {
+        return {
+          error: "Hai già un account: torna ad Accedi e usa la tua password.",
+          status: 409,
+          code: "exists",
+        };
+      }
+      throw error;
+    }
+  }
+  await recordRequest(email, nome, cognome);
+  return { ok: true, email };
+}
+
 export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   const nome = cleanName(rawNome);
   const cognome = cleanName(rawCognome);

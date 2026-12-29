@@ -1,6 +1,6 @@
 import {
   addReader, approveReader, checkReaderAccess, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
-  resetReaderDevice, saveOwnProfile,
+  resetReaderDevice, saveOwnProfile, signUpReader,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
 
@@ -12,6 +12,18 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
   try {
     const action = String(req.body?.action || "check");
+    if (action === "signup") {
+      const result = await signUpReader(
+        req.body?.nome, req.body?.cognome, req.body?.email, req.body?.password,
+      );
+      if (result.error) {
+        return res.status(result.status).json({ ok: false, error: result.error, code: result.code });
+      }
+      return res.status(200).json({
+        ok: true, email: result.email, existing: Boolean(result.existing),
+        needsConfirmation: Boolean(result.needsConfirmation),
+      });
+    }
     if (action === "check") {
       const access = await checkReaderAccess(req, req.body?.deviceId, req.body?.claimDevice === true);
       if (access.error) {
