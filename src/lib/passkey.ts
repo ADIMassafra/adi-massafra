@@ -75,28 +75,62 @@ export async function enrollPasskey(email: string): Promise<void> {
     throw new Error('Questo dispositivo o browser non supporta lo sblocco con impronta/PIN.');
   }
   const normalized = email.trim().toLowerCase();
-  const credential = await navigator.credentials.create({
-    publicKey: {
-      challenge: randomChallenge() as BufferSource,
-      rp: { name: 'ADI Massafra', id: window.location.hostname },
-      user: {
-        id: new TextEncoder().encode(normalized) as BufferSource,
-        name: normalized,
-        displayName: normalized,
+
+  // Ogni dispositivo deve avere una credenziale indipendente. Prima
+  // l'identificativo utente WebAuthn era l'email, uguale su telefono e
+  // tablet: con le passkey sincronizzate (Google Password Manager) il
+  // secondo dispositivo vedeva la credenziale del primo e non lasciava
+  // crearne una sua. Ora l'identificativo è casuale e diverso a ogni
+  // attivazione, e la chiave è legata a questo dispositivo
+  // (residentKey "discouraged": non sincronizzata, non sostituisce
+  // quella degli altri dispositivi dello stesso collaboratore).
+  const createOnThisDevice = async (residentKey: ResidentKeyRequirement) => {
+    const userId = crypto.getRandomValues(new Uint8Array(32));
+    return navigator.credentials.create({
+      publicKey: {
+        challenge: randomChallenge() as BufferSource,
+        rp: { name: 'ADI Massafra', id: window.location.hostname },
+        user: {
+          id: userId as BufferSource,
+          name: normalized,
+          displayName: normalized,
+        },
+        pubKeyCredParams: [
+          { type: 'public-key', alg: -7 },
+          { type: 'public-key', alg: -257 },
+        ],
+        authenticatorSelection: {
+          authenticatorAttachment: 'platform',
+          residentKey,
+          userVerification: 'required',
+        },
+        attestation: 'none',
+        timeout: 60000,
       },
-      pubKeyCredParams: [
-        { type: 'public-key', alg: -7 },
-        { type: 'public-key', alg: -257 },
-      ],
-      authenticatorSelection: {
-        authenticatorAttachment: 'platform',
-        residentKey: 'preferred',
-        userVerification: 'required',
-      },
-      attestation: 'none',
-      timeout: 60000,
-    },
-  }) as PublicKeyCredential | null;
+    }) as Promise<PublicKeyCredential | null>;
+  };
+
+  let credential: PublicKeyCredential | null;
+  try {
+    credential = await createOnThisDevice('discouraged');
+  } catch (e) {
+    const name = e instanceof DOMException ? e.name : '';
+    // Alcuni dispositivi rifiutano la chiave non residente o segnalano
+    // una credenziale già presente: si riprova una volta con chiave
+    // residente ma sempre con identificativo nuovo, così anche il
+    // secondo dispositivo ottiene la sua impronta/PIN. Se invece
+    // l'utente annulla (NotAllowedError) non si riprova.
+    if (name !== 'InvalidStateError' && name !== 'NotSupportedError' && name !== 'ConstraintError') {
+      throw new Error(name === 'NotAllowedError'
+        ? 'Attivazione annullata o non riuscita: riprova e conferma con impronta/PIN di questo dispositivo, oppure continua con la password.'
+        : 'Attivazione non riuscita su questo dispositivo: riprova, oppure continua con la password.');
+    }
+    try {
+      credential = await createOnThisDevice('preferred');
+    } catch {
+      throw new Error('Attivazione non riuscita su questo dispositivo: riprova e conferma con impronta/PIN di questo dispositivo, oppure continua con la password.');
+    }
+  }
   if (!credential) throw new Error('Attivazione non riuscita: riprova.');
   const response = credential.response as AuthenticatorAttestationResponse & {
     getPublicKey?: () => ArrayBuffer | null;

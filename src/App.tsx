@@ -9,7 +9,7 @@ import { verseOfDay } from './lib/verses';
 import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
-import { platformAuthenticatorAvailable, storedPasskey, verifyPasskey } from './lib/passkey';
+import { storedPasskey, verifyPasskey } from './lib/passkey';
 import { getDeviceId } from './lib/device';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, removePushRegistration, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
@@ -490,7 +490,6 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
   email: string; onSuccess: () => void; onCancel: () => void;
 }) {
   const hasPasskey = Boolean(storedPasskey(email));
-  const [platformOk, setPlatformOk] = useState(false);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(!hasPasskey);
   const [busy, setBusy] = useState(false);
@@ -498,7 +497,6 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
   // Dispositivo già riconosciuto: lo sblocco parte subito, senza menu.
   const [autoTrying, setAutoTrying] = useState(hasPasskey);
   const autoTried = useRef(false);
-  useEffect(() => { void platformAuthenticatorAvailable().then(setPlatformOk); }, []);
 
   const unlockWithDevice = async () => {
     setBusy(true); setMsg('');
@@ -546,12 +544,12 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
         <span className="lock-icon"><Fingerprint size={30} aria-hidden /></span>
         <h3>Sei un responsabile?</h3>
         <p className="admin-desc">
-          {hasPasskey && platformOk
+          {hasPasskey
             ? 'Sblocca con impronta, volto, PIN o segno di questo dispositivo per entrare come collaboratore. Senza sblocco resti lettore.'
             : 'Inserisci la password del tuo account collaboratore per entrare. Senza password resti lettore. Dopo l’accesso potrai attivare lo sblocco con impronta/PIN su questo dispositivo.'}
         </p>
         {msg && <p className="error">{msg}</p>}
-        {hasPasskey && platformOk && (
+        {hasPasskey && (
           <button className="primary" disabled={busy} onClick={() => void unlockWithDevice()}>
             {busy ? 'Attendi…' : 'Sblocca con impronta / PIN'}
           </button>

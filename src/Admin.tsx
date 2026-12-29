@@ -6,7 +6,7 @@ import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfig
 import ElencoIscritti, { type Iscrizione } from './Iscritti';
 import { currentParams, updateNav } from './lib/nav';
 import type { Cancellazione } from './lib/supabase';
-import { enrollPasskey, platformAuthenticatorAvailable, removePasskey, storedPasskey } from './lib/passkey';
+import { enrollPasskey, passkeySupported, platformAuthenticatorAvailable, removePasskey, storedPasskey } from './lib/passkey';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -365,7 +365,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </section>}
       {msg && <div className="banner">{msg}</div>}
-      {view === 'menu' && passkeyPlatformOk && !passkeyActive && (
+      {view === 'menu' && passkeySupported() && !passkeyActive && (
         <section className="admin-card">
           <h3>Proteggi questo dispositivo</h3>
           <p className="admin-desc">Attiva lo sblocco con impronta, volto, PIN o segno: ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app lo chiederà. Chi non sblocca resta lettore. Vale solo su questo dispositivo: puoi attivarlo anche su telefono e tablet, uno alla volta.</p>
@@ -406,10 +406,11 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             : 'Non ancora attivo su questo dispositivo. Attivandolo, ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app chiederà impronta, volto, PIN o segno di questo dispositivo; in alternativa potrai sempre usare la password. Chi non sblocca resta lettore.'}
         </p>
         <p className="admin-desc">L’attivazione vale solo per questo dispositivo e per il tuo account: se hai telefono e tablet, attivalo su entrambi, uno alla volta. La chiave resta sul dispositivo, non viene inviata da nessuna parte.</p>
-        {!passkeyPlatformOk && <p className="error">Questo dispositivo o browser non supporta lo sblocco con impronta/PIN: continuerai a entrare con la password.</p>}
+        {!passkeySupported() && <p className="error">Questo dispositivo o browser non supporta lo sblocco con impronta/PIN: continuerai a entrare con la password.</p>}
+        {passkeySupported() && !passkeyPlatformOk && !passkeyActive && <p className="admin-desc">Se questo dispositivo ha impronta, volto, PIN o segno, tocca il pulsante qui sotto per attivarlo anche qui: ogni dispositivo del collaboratore ha il suo sblocco.</p>}
         {passkeyError && <p className="error">{passkeyError}</p>}
         {passkeyMsg && <p className="success">{passkeyMsg}</p>}
-        {passkeyPlatformOk && !passkeyActive && (
+        {passkeySupported() && !passkeyActive && (
           <button className="primary" disabled={passkeyBusy} onClick={async () => {
             if (!user) return;
             setPasskeyBusy(true); setPasskeyMsg(''); setPasskeyError('');
