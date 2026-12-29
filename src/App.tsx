@@ -478,11 +478,7 @@ function Home({ counts, onGo, isAdmin }: {
           </button>
         ))}
       </nav>
-      {isAdmin ? (
-        <button className="link-btn accesso" onClick={() => onGo('admin')}>Impostazioni</button>
-      ) : (
-        <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso collaboratori</button>
-      )}
+      <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso responsabili</button>
       <a className="footer" href="https://www.google.com/maps/search/?api=1&query=Via+Brindisi+7+74016+Massafra+TA" target="_blank" rel="noreferrer" aria-label="Apri in Google Maps: Via Brindisi 7, 74016 Massafra (TA)">
         <span className="footer-top">
           <img src="/adi-tutto-evangelo.png" alt="ADI — Tutto l'Evangelo" />
