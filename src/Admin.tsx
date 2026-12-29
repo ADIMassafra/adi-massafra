@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet, ChevronUp, ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2 } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
 import ElencoIscritti, { type Iscrizione } from './Iscritti';
 import { currentParams, updateNav } from './lib/nav';
 import type { Cancellazione } from './lib/supabase';
+import { enrollPasskey, platformAuthenticatorAvailable, removePasskey, storedPasskey } from './lib/passkey';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -143,15 +144,22 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
   const [addNome,setAddNome]=useState(''); const [addCognome,setAddCognome]=useState(''); const [addPeople,setAddPeople]=useState(1); const [addMsg,setAddMsg]=useState(''); const [addBusy,setAddBusy]=useState(false);
-  type AdminView = 'menu'|'password'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli';
+  type AdminView = 'menu'|'password'|'sblocco'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli';
   const [view, setViewState] = useState<AdminView>(() => {
     const v = currentParams().get('impostazioni');
-    const valid: AdminView[] = ['password','collaboratori','iscritti','social','contenuti','fogli'];
+    const valid: AdminView[] = ['password','sblocco','collaboratori','iscritti','social','contenuti','fogli'];
     return v && valid.includes(v as AdminView) ? (v as AdminView) : 'menu';
   });
   // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
   const setView = (v: AdminView) => { setViewState(v); updateNav({ impostazioni: v === 'menu' ? null : v }); };
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
+  const [passkeyActive, setPasskeyActive] = useState(false);
+  const [passkeyPlatformOk, setPasskeyPlatformOk] = useState(false);
+  const [passkeyBusy, setPasskeyBusy] = useState(false);
+  const [passkeyMsg, setPasskeyMsg] = useState('');
+  const [passkeyError, setPasskeyError] = useState('');
+  useEffect(() => { setPasskeyActive(Boolean(storedPasskey(user))); }, [user]);
+  useEffect(() => { void platformAuthenticatorAvailable().then(setPasskeyPlatformOk); }, []);
   const editorRef = useRef<HTMLDivElement>(null);
   useEffect(() => { if (editing) editorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [Boolean(editing), section.id]);
   // Banner di conferma (es. "Sincronizzato: …"): si chiude da solo dopo 3 secondi,
@@ -317,10 +325,18 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </section>}
       {msg && <div className="banner">{msg}</div>}
+      {view === 'menu' && passkeyPlatformOk && !passkeyActive && (
+        <section className="admin-card">
+          <h3>Proteggi questo dispositivo</h3>
+          <p className="admin-desc">Attiva lo sblocco con impronta, volto, PIN o segno: ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app lo chiederà. Chi non sblocca resta lettore. Vale solo su questo dispositivo: puoi attivarlo anche su telefono e tablet, uno alla volta.</p>
+          <button className="primary" onClick={() => setView('sblocco')}>Attiva sblocco con impronta / PIN</button>
+        </section>
+      )}
       {view === 'menu' ? (
         <nav className="menu" aria-label="Sezioni delle impostazioni">
           {[
             { view: 'password' as const, label: 'Cambia password', sub: 'Password del tuo account', Icon: KeyRound },
+            { view: 'sblocco' as const, label: 'Sblocco dispositivo', sub: 'Impronta, volto, PIN o segno', Icon: Fingerprint },
             ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
             { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
             { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
@@ -341,6 +357,42 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       {view === 'password' && <section className="admin-card"><h3>Cambia password</h3>
       <p className="admin-desc">Qui cambi la password del tuo account collaboratore.</p>
       {passwordForm}</section>}
+      {view === 'sblocco' && <section className="admin-card">
+        <h3>Sblocco con impronta / PIN</h3>
+        <p className="admin-desc">
+          {passkeyActive
+            ? 'Attivo su questo dispositivo. Ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app chiede impronta, volto, PIN o segno di questo dispositivo; in alternativa puoi sempre usare la password. Chi non sblocca resta lettore.'
+            : 'Non ancora attivo su questo dispositivo. Attivandolo, ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app chiederà impronta, volto, PIN o segno di questo dispositivo; in alternativa potrai sempre usare la password. Chi non sblocca resta lettore.'}
+        </p>
+        <p className="admin-desc">L’attivazione vale solo per questo dispositivo e per il tuo account: se hai telefono e tablet, attivalo su entrambi, uno alla volta. La chiave resta sul dispositivo, non viene inviata da nessuna parte.</p>
+        {!passkeyPlatformOk && <p className="error">Questo dispositivo o browser non supporta lo sblocco con impronta/PIN: continuerai a entrare con la password.</p>}
+        {passkeyError && <p className="error">{passkeyError}</p>}
+        {passkeyMsg && <p className="success">{passkeyMsg}</p>}
+        {passkeyPlatformOk && !passkeyActive && (
+          <button className="primary" disabled={passkeyBusy} onClick={async () => {
+            if (!user) return;
+            setPasskeyBusy(true); setPasskeyMsg(''); setPasskeyError('');
+            try {
+              await enrollPasskey(user);
+              setPasskeyActive(true);
+              setPasskeyMsg('Sblocco attivato su questo dispositivo.');
+            } catch (e) {
+              setPasskeyError(e instanceof Error && e.message
+                ? e.message
+                : 'Attivazione annullata o non riuscita: puoi riprovare, oppure continuare con la password.');
+            } finally { setPasskeyBusy(false); }
+          }}>{passkeyBusy ? 'Attendi…' : 'Attiva su questo dispositivo'}</button>
+        )}
+        {passkeyActive && (
+          <button className="admin-exit" disabled={passkeyBusy} onClick={() => {
+            if (!user) return;
+            if (!confirm('Disattivare lo sblocco con impronta/PIN su questo dispositivo? Tornerai a entrare con la password.')) return;
+            removePasskey(user);
+            setPasskeyActive(false);
+            setPasskeyMsg('Sblocco disattivato su questo dispositivo: si torna alla password.');
+          }}>Disattiva su questo dispositivo</button>
+        )}
+      </section>}
       {view === 'collaboratori' && isOwner && (
         <section className="admin-card">
           <h3>Collaboratori autorizzati</h3>

@@ -267,3 +267,11 @@ Così l'app esterna e l'app Muse sono tutt'una: stessa fonte, il foglio Google.
 8. Apri l'app esterna, entra come proprietario → **Impostazioni → Google Fogli → Sincronizza ora**. Da quel momento ogni inserimento dall'app esterna va direttamente nel foglio Google.
 
 Il segreto non va mai in chat né su GitHub: sta solo nelle Proprietà script e su Vercel. Se un giorno lo perdi, ne crei uno nuovo e lo cambi in entrambi i posti (poi Redeploy).
+
+## Sblocco collaboratori con impronta / PIN
+
+- A ogni apertura dell'app la modalità collaboratore è bloccata: si resta lettori.
+- Entrando in **Impostazioni** o toccando **Esci dall'anteprima**, l'app chiede lo sblocco con impronta, volto, PIN o segno del dispositivo (WebAuthn), se attivato su quel dispositivo; in alternativa si può sempre usare la password dell'account. Chi annulla o sbaglia resta lettore.
+- L'attivazione si fa da **Impostazioni → Sblocco dispositivo** (o dalla scheda «Proteggi questo dispositivo») dopo il primo accesso con email e password. Vale per singolo dispositivo e singolo account: lo stesso collaboratore può attivarla su telefono e tablet, uno alla volta. La chiave privata resta sul dispositivo; l'app conserva solo identificativo e chiave pubblica per verificare la firma.
+- **Disattiva su questo dispositivo** rimuove l'attivazione e si torna alla sola password. La funzione è reversibile anche nel codice: il punto precedente è il commit `0511d6e`.
+- Dopo 2 minuti con l'app in secondo piano la modalità collaboratore si riblocca. Nota: è un blocco d'uso sull'interfaccia del dispositivo; l'autorizzazione vera resta email in `admin_users` + password Supabase.

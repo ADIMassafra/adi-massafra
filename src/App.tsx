@@ -9,9 +9,10 @@ import { verseOfDay } from './lib/verses';
 import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
+import { platformAuthenticatorAvailable, storedPasskey, verifyPasskey } from './lib/passkey';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronRight } from 'lucide-react';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronRight, Fingerprint, LockKeyhole } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -68,6 +69,14 @@ export default function App() {
   const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  // Blocco collaboratori: a ogni apertura dell'app la modalità
+  // collaboratore è chiusa. Si apre con impronta/volto/PIN/segno del
+  // dispositivo (o password) entrando in Impostazioni o uscendo
+  // dall'anteprima lettori; chi non sblocca resta lettore.
+  const [adminUnlocked, setAdminUnlocked] = useState(false);
+  const [lockOpen, setLockOpen] = useState(false);
+  const pendingUnlock = useRef<(() => void) | null>(null);
   const [preview, setPreview] = useState(() => currentParams().get('anteprima') === '1');
   const { isNew, mark } = useSeen(contents, loadedOk);
   const [, setTick] = useState(0);
@@ -115,13 +124,29 @@ export default function App() {
     if (!sb) return;
     const check = async () => {
       const { data } = await sb.auth.getUser();
-      if (!data.user?.email) { setIsAdmin(false); return; }
+      if (!data.user?.email) { setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false); return; }
+      setAdminEmail(data.user.email);
       const { data: rows } = await sb.from('admin_users').select('email').eq('email', data.user.email);
       setIsAdmin(Boolean(rows?.length));
     };
     void check();
-    const { data: sub } = sb.auth.onAuthStateChange(() => void check());
+    const { data: sub } = sb.auth.onAuthStateChange((event) => {
+      // Accesso appena fatto con email e password: già verificato.
+      if (event === 'SIGNED_IN') setAdminUnlocked(true);
+      if (event === 'SIGNED_OUT') setAdminUnlocked(false);
+      void check();
+    });
     return () => sub.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    let hiddenAt = 0;
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else if (hiddenAt && Date.now() - hiddenAt > 2 * 60 * 1000) setAdminUnlocked(false);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
   const today = todayRome();
@@ -144,7 +169,7 @@ export default function App() {
     social: contents.social.filter((s) => isNew(s.codice, s.aggiornato)).length
       + (contents.immagineSocial && isNew('immagine-social', contents.immagineSocialAggiornato) ? 1 : 0),
   };
-  const showAdmin = isAdmin && !preview;
+  const showAdmin = isAdmin && adminUnlocked && !preview;
   const [headerBack, setHeaderBack] = useState<(() => void) | null>(null);
   // Wrap the setter: passing a callback straight to setHeaderBack would make
   // React invoke it as a state updater, closing the detail immediately.
@@ -153,7 +178,18 @@ export default function App() {
   const [headerBadge, setHeaderBadgeState] = useState<{ n: number; onClick: () => void } | null>(null);
   const setHeaderBadge = useCallback((b: { n: number; onClick: () => void } | null) => setHeaderBadgeState(b), []);
   const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
+  const requestUnlock = (after: () => void) => {
+    // Ogni ingresso in Impostazioni / uscita dall'anteprima richiede
+    // lo sblocco: finché non riesce, si resta lettori.
+    setAdminUnlocked(false);
+    pendingUnlock.current = after;
+    setLockOpen(true);
+  };
   const go = (v: View) => {
+    if (v === 'admin' && isAdmin) { requestUnlock(() => goNow('admin')); return; }
+    goNow(v);
+  };
+  const goNow = (v: View) => {
     setHeaderBack(null); setHeaderBadgeState(null); setView(v); window.scrollTo(0, 0);
     // L'URL segue la navigazione: al pull-to-refresh si resta qui.
     updateNav({ sezione: v === 'home' ? null : v, dettaglio: null, elenco: null,
@@ -176,7 +212,7 @@ export default function App() {
       {!loaded && <p className="loading">Caricamento…</p>}
 
       {view === 'home' && (
-        <Home counts={counts} onGo={go} isAdmin={showAdmin} />
+        <Home counts={counts} onGo={go} isAdmin={isAdmin && !preview} />
       )}
       {view === 'programmi' && (
         <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} onHeaderBadge={setHeaderBadge} isAdmin={showAdmin} onSaved={() => void load()} />
@@ -193,14 +229,113 @@ export default function App() {
           immagineAgg={contents.immagineSocialAggiornato} isNew={isNew} mark={mark}
           isAdmin={showAdmin} onSaved={() => void load()} />
       )}
-      {view === 'admin' && <Admin contents={contents} onSaved={() => void load()} />}
+      {view === 'admin' && isAdmin && !adminUnlocked && (
+        <main className="section admin">
+          <section className="admin-card lock-card">
+            <span className="lock-icon"><LockKeyhole size={28} aria-hidden /></span>
+            <h3>Impostazioni bloccate</h3>
+            <p className="admin-desc">Sblocca con impronta, volto, PIN o segno di questo dispositivo, oppure con la tua password. Senza sblocco resti lettore.</p>
+            <button className="primary" onClick={() => requestUnlock(() => {})}>Sblocca</button>
+            <button className="admin-secondary" onClick={() => goNow('home')}>Resta lettore</button>
+          </section>
+        </main>
+      )}
+      {view === 'admin' && (!isAdmin || adminUnlocked) && <Admin contents={contents} onSaved={() => void load()} />}
 
-      {isAdmin && (
-        <button className={`preview-pill ${preview ? 'exit' : ''}`} onClick={() => { updateNav({ anteprima: preview ? null : '1' }); setPreview((p) => !p); }}>
+      {lockOpen && adminEmail && (
+        <CollaboratorLock email={adminEmail}
+          onSuccess={() => {
+            setLockOpen(false); setAdminUnlocked(true);
+            const after = pendingUnlock.current; pendingUnlock.current = null; after?.();
+          }}
+          onCancel={() => { setLockOpen(false); pendingUnlock.current = null; }} />
+      )}
+
+      {isAdmin && (adminUnlocked || preview) && (
+        <button className={`preview-pill ${preview ? 'exit' : ''}`} onClick={() => {
+          if (preview) {
+            requestUnlock(() => { updateNav({ anteprima: null }); setPreview(false); });
+          } else {
+            updateNav({ anteprima: '1' }); setPreview(true); setAdminUnlocked(false);
+          }
+        }}>
           {preview ? <EyeOff size={16} aria-hidden /> : <Eye size={16} aria-hidden />}
           {preview ? 'Esci dall’anteprima' : 'Anteprima lettori'}
         </button>
       )}
+    </div>
+  );
+}
+
+
+// Schermata di sblocco collaboratore: impronta/volto/PIN/segno del
+// dispositivo se attivati su questo dispositivo, altrimenti (o in
+// alternativa) la password dell'account. Chi annulla o sbaglia resta lettore.
+function CollaboratorLock({ email, onSuccess, onCancel }: {
+  email: string; onSuccess: () => void; onCancel: () => void;
+}) {
+  const hasPasskey = Boolean(storedPasskey(email));
+  const [platformOk, setPlatformOk] = useState(false);
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(!hasPasskey);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  useEffect(() => { void platformAuthenticatorAvailable().then(setPlatformOk); }, []);
+
+  const unlockWithDevice = async () => {
+    setBusy(true); setMsg('');
+    try {
+      if (await verifyPasskey(email)) { onSuccess(); return; }
+      setMsg('Sblocco non riuscito: riprova, oppure usa la password.');
+      setShowPassword(true);
+    } catch {
+      setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password.');
+      setShowPassword(true);
+    } finally { setBusy(false); }
+  };
+  const unlockWithPassword = async () => {
+    if (!supabase || !password) return;
+    setBusy(true); setMsg('');
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    setBusy(false);
+    if (error) { setMsg('Password non corretta: resti lettore.'); return; }
+    onSuccess();
+  };
+
+  return (
+    <div className="lock-overlay" role="dialog" aria-modal="true" aria-label="Sblocco collaboratore">
+      <section className="admin-card lock-card">
+        <span className="lock-icon"><Fingerprint size={30} aria-hidden /></span>
+        <h3>Sei un responsabile?</h3>
+        <p className="admin-desc">
+          {hasPasskey && platformOk
+            ? 'Sblocca con impronta, volto, PIN o segno di questo dispositivo per entrare come collaboratore. Senza sblocco resti lettore.'
+            : 'Inserisci la password del tuo account collaboratore per entrare. Senza password resti lettore. Dopo l’accesso potrai attivare lo sblocco con impronta/PIN su questo dispositivo.'}
+        </p>
+        {msg && <p className="error">{msg}</p>}
+        {hasPasskey && platformOk && (
+          <button className="primary" disabled={busy} onClick={() => void unlockWithDevice()}>
+            {busy ? 'Attendi…' : 'Sblocca con impronta / PIN'}
+          </button>
+        )}
+        {showPassword ? (
+          <div className="form">
+            <label>Password
+              <input type="password" autoComplete="current-password" value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') void unlockWithPassword(); }} />
+            </label>
+            <button className="primary" disabled={busy || !password} onClick={() => void unlockWithPassword()}>
+              {busy ? 'Attendi…' : 'Entra con la password'}
+            </button>
+          </div>
+        ) : (
+          <button className="admin-secondary" disabled={busy} onClick={() => setShowPassword(true)}>
+            Usa la password
+          </button>
+        )}
+        <button className="admin-secondary" disabled={busy} onClick={onCancel}>Resta lettore</button>
+      </section>
     </div>
   );
 }

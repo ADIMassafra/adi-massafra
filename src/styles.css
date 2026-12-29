@@ -550,3 +550,11 @@ button:disabled{opacity:.6}
 .admin-actions .move-btn{width:3rem;height:3rem;min-height:3rem;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent)}
 .admin-actions .move-btn:disabled{opacity:.35;color:var(--dim)}
 @media(max-width:380px){.admin-actions button{padding-left:.75rem;padding-right:.75rem}.admin-actions .move-btn{padding:0}}
+
+/* Blocco collaboratori con impronta/PIN (WebAuthn) */
+.lock-overlay{position:fixed;inset:0;z-index:60;background:rgba(20,14,4,.55);display:flex;align-items:center;justify-content:center;padding:1rem}
+.lock-card{width:100%;max-width:26rem;text-align:center;align-items:stretch}
+.lock-card h3{text-align:center}
+.lock-card .admin-desc{text-align:center}
+.lock-icon{display:flex;align-self:center;height:3.5rem;width:3.5rem;align-items:center;justify-content:center;border-radius:999px;background:var(--bg);color:var(--accent)}
+.lock-card .primary{width:100%}
