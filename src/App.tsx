@@ -413,7 +413,7 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
       {code === 'device'
         ? 'Questo account è già collegato a un altro dispositivo. Per cambiare dispositivo chiedi il reset al responsabile.'
         : code === 'pending'
-          ? 'Attendi autorizzazione: appena il responsabile ti autorizza, ti arriva un’email con il link per entrare. Aprilo sul dispositivo che userai.'
+          ? 'Attendi autorizzazione.'
           : code === 'rejected'
             ? 'La tua richiesta non è stata autorizzata. Parla con il responsabile.'
             : 'Questa email non è ancora autorizzata. Chiedi l’autorizzazione al responsabile.'}
