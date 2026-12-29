@@ -1,4 +1,4 @@
-import { adminClient, sendToAll } from "./_push.js";
+import { adminClient, cleanupUnauthorizedPush, sendToAll } from "./_push.js";
 
 // Controllo novità condiviso: chiamato ogni 10 secondi da Supabase
 // pg_cron (novità inserite dall'app Muse/foglio) e subito al
@@ -115,13 +115,17 @@ export async function runCheck() {
   const sb = adminClient();
   if (!(await acquireLock(sb, 0))) return { ok: true, skipped: true };
   try {
+    // Ogni controllo cancella anche le iscrizioni push di chi non è
+    // più autorizzato (o non lo è mai stato), così non restano nel
+    // database in attesa della prossima novità.
+    const pushCleanup = await cleanupUnauthorizedPush().catch((e) => ({ error: String(e?.message || e) }));
     const { items, news } = await collect(sb);
     const { data: state } = await sb.from("push_state").select("seen").eq("id", 1).maybeSingle();
     const seen = state?.seen || null;
     await sb.from("push_state").upsert({ id: 1, seen: items, aggiornato_il: new Date().toISOString() });
-    if (!seen) return { ok: true, baseline: true, items: Object.keys(items).length };
+    if (!seen) return { ok: true, baseline: true, items: Object.keys(items).length, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 } };
     const fresh = news.filter((n) => seen[n.key] !== n.aggiornato);
-    if (!fresh.length) return { ok: true, news: 0 };
+    if (!fresh.length) return { ok: true, news: 0, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 } };
     const result = await sendToAll(payloadFor(fresh));
     return { ok: true, news: fresh.length, ...result };
   } finally { await releaseLock(sb); }

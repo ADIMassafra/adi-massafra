@@ -1,5 +1,17 @@
 import * as webpush from "web-push";
 import { createClient } from "@supabase/supabase-js";
+import { createHash } from "crypto";
+
+export const OWNER_EMAIL = "ezio91282@gmail.com";
+// Registro privato delle iscrizioni push autorizzate. Sta in
+// push_state id=7: gli altri id sono già usati da novità, override,
+// iscrizioni, annullamenti, lucchetto e lettori autorizzati (id=6).
+const PUSH_REGISTRY_ID = 7;
+const READERS_STATE_ID = 6;
+
+const cleanEmail = (value) => String(value || "").trim().toLowerCase();
+export const pushEndpointKey = (endpoint) =>
+  createHash("sha256").update(String(endpoint || "")).digest("hex");
 
 export function adminClient() {
   const url = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL;
@@ -15,6 +27,7 @@ export function adminClient() {
   };
   return createClient(url, key, { auth: { persistSession: false }, global: { fetch: fetchSenzaBearer } });
 }
+
 export function configureWebPush() {
   const pub = process.env.VAPID_PUBLIC_KEY || process.env.VITE_VAPID_PUBLIC_KEY;
   const priv = process.env.VAPID_PRIVATE_KEY;
@@ -22,25 +35,262 @@ export function configureWebPush() {
   webpush.setVapidDetails(process.env.VAPID_SUBJECT || "mailto:ezio91282@gmail.com", pub, priv);
   return webpush;
 }
-export async function sendToAll(payload) {
-  const sb = adminClient();
-  const wp = configureWebPush();
-  const { data: subs, error } = await sb.from("push_subscriptions").select("id,endpoint,keys");
+
+function emptyRegistry() {
+  return { subscriptions: {}, collaborators: [] };
+}
+
+async function readPushRegistry(sb) {
+  const { data, error } = await sb
+    .from("push_state")
+    .select("seen,aggiornato_il")
+    .eq("id", PUSH_REGISTRY_ID)
+    .maybeSingle();
   if (error) throw error;
-  let sent = 0, removed = 0; const errors = [];
-  for (const s of subs || []) {
+  const seen = data?.seen && typeof data.seen === "object" ? data.seen : {};
+  return {
+    registry: {
+      subscriptions:
+        seen.subscriptions && typeof seen.subscriptions === "object" ? seen.subscriptions : {},
+      collaborators: Array.isArray(seen.collaborators)
+        ? [...new Set(seen.collaborators.map(cleanEmail).filter(Boolean))]
+        : [],
+    },
+    seen,
+    updatedAt: data?.aggiornato_il || null,
+    exists: Boolean(data),
+  };
+}
+
+// Aggiornamento con controllo di versione, come per i lettori: due
+// dispositivi che si iscrivono insieme non si sovrascrivono.
+async function updatePushRegistry(mutator) {
+  const sb = adminClient();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const state = await readPushRegistry(sb);
+    const registry = structuredClone(state.registry);
+    const result = mutator(registry);
+    if (result?.skipWrite) return result.value;
+    const now = new Date(Date.now() + attempt + 1).toISOString();
+    if (!state.exists) {
+      const { error } = await sb.from("push_state").insert({
+        id: PUSH_REGISTRY_ID,
+        seen: { ...state.seen, ...registry },
+        aggiornato_il: now,
+      });
+      if (!error) return result?.value;
+      if (error.code !== "23505") throw error;
+      continue;
+    }
+    const { data, error } = await sb
+      .from("push_state")
+      .update({ seen: { ...state.seen, ...registry }, aggiornato_il: now })
+      .eq("id", PUSH_REGISTRY_ID)
+      .eq("aggiornato_il", state.updatedAt)
+      .select("id");
+    if (error) throw error;
+    if (data?.length) return result?.value;
+  }
+  throw new Error("Registro notifiche non aggiornato: riprova tra poco.");
+}
+
+export async function registerPushSubscription({ endpoint, email, role, deviceHash }) {
+  const clean = cleanEmail(email);
+  const key = pushEndpointKey(endpoint);
+  await updatePushRegistry((registry) => {
+    registry.subscriptions[key] = {
+      email: clean,
+      role,
+      deviceHash: deviceHash || null,
+      updatedAt: new Date().toISOString(),
+    };
+    // L'iscrizione avviene solo dopo la verifica server del ruolo:
+    // per un collaboratore questo aggiorna anche l'elenco usato
+    // all'invio. La revoca fatta dall'app del proprietario lo
+    // risincronizza subito e cancella le sue iscrizioni.
+    if (role === "collaborator" && !registry.collaborators.includes(clean)) {
+      registry.collaborators.push(clean);
+    }
+    return { value: true };
+  });
+}
+
+export async function unregisterPushEndpoint(endpoint) {
+  if (!endpoint) return { removed: 0 };
+  const sb = adminClient();
+  const { data, error } = await sb
+    .from("push_subscriptions")
+    .delete()
+    .eq("endpoint", endpoint)
+    .select("id");
+  if (error) throw error;
+  const key = pushEndpointKey(endpoint);
+  await updatePushRegistry((registry) => {
+    if (!registry.subscriptions[key]) return { skipWrite: true, value: true };
+    delete registry.subscriptions[key];
+    return { value: true };
+  });
+  return { removed: data?.length || 0 };
+}
+
+export async function removePushForEmail(rawEmail) {
+  const email = cleanEmail(rawEmail);
+  if (!email || email === OWNER_EMAIL) return { removed: 0 };
+  const sb = adminClient();
+  const { registry } = await readPushRegistry(sb);
+  const keys = Object.entries(registry.subscriptions)
+    .filter(([, entry]) => cleanEmail(entry?.email) === email)
+    .map(([key]) => key);
+  if (!keys.length) return { removed: 0 };
+  const { data: subs, error } = await sb.from("push_subscriptions").select("id,endpoint");
+  if (error) throw error;
+  const ids = (subs || [])
+    .filter((sub) => keys.includes(pushEndpointKey(sub.endpoint)))
+    .map((sub) => sub.id);
+  if (ids.length) {
+    const { error: deleteError } = await sb.from("push_subscriptions").delete().in("id", ids);
+    if (deleteError) throw deleteError;
+  }
+  await updatePushRegistry((next) => {
+    let changed = false;
+    for (const [key, entry] of Object.entries(next.subscriptions)) {
+      if (cleanEmail(entry?.email) === email) {
+        delete next.subscriptions[key];
+        changed = true;
+      }
+    }
+    return changed ? { value: true } : { skipWrite: true, value: true };
+  });
+  return { removed: ids.length };
+}
+
+export function isAuthorizedPushEntry(entry, readers, collaborators) {
+  if (!entry || typeof entry !== "object") return false;
+  const email = cleanEmail(entry.email);
+  if (!email) return false;
+  if (entry.role === "owner") return email === OWNER_EMAIL;
+  if (entry.role === "collaborator") {
+    return (collaborators || []).map(cleanEmail).includes(email);
+  }
+  if (entry.role === "reader") {
+    const record = readers?.[email];
+    return Boolean(record?.deviceHash && entry.deviceHash && record.deviceHash === entry.deviceHash);
+  }
+  return false;
+}
+
+async function readReaders(sb) {
+  const { data, error } = await sb
+    .from("push_state")
+    .select("seen")
+    .eq("id", READERS_STATE_ID)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
+}
+
+// Cancella davvero dal database ogni iscrizione che non risulta
+// collegata a un lettore/collaboratore attualmente autorizzato.
+// Comprende le vecchie iscrizioni create prima dell'accesso lettori:
+// non avendo email/dispositivo verificati non possono ricevere
+// nulla; chi è autorizzato si ricollega riaprendo l'app.
+export async function cleanupUnauthorizedPush() {
+  const sb = adminClient();
+  const [{ data: subs, error }, { registry }, readers] = await Promise.all([
+    sb.from("push_subscriptions").select("id,endpoint,keys"),
+    readPushRegistry(sb),
+    readReaders(sb),
+  ]);
+  if (error) throw error;
+
+  const authorized = [];
+  const unauthorizedIds = [];
+  const unauthorizedKeys = new Set();
+  const liveKeys = new Set();
+
+  for (const sub of subs || []) {
+    const key = pushEndpointKey(sub.endpoint);
+    liveKeys.add(key);
+    const entry = registry.subscriptions[key];
+    if (isAuthorizedPushEntry(entry, readers, registry.collaborators)) {
+      authorized.push(sub);
+    } else {
+      unauthorizedIds.push(sub.id);
+      unauthorizedKeys.add(key);
+    }
+  }
+
+  // Voci di registro senza più un'iscrizione nel database.
+  for (const key of Object.keys(registry.subscriptions)) {
+    if (!liveKeys.has(key)) unauthorizedKeys.add(key);
+  }
+
+  if (unauthorizedIds.length) {
+    const { error: deleteError } = await sb
+      .from("push_subscriptions")
+      .delete()
+      .in("id", unauthorizedIds);
+    if (deleteError) throw deleteError;
+  }
+  if (unauthorizedKeys.size) {
+    await updatePushRegistry((next) => {
+      let changed = false;
+      for (const key of unauthorizedKeys) {
+        if (next.subscriptions[key]) {
+          delete next.subscriptions[key];
+          changed = true;
+        }
+      }
+      return changed ? { value: true } : { skipWrite: true, value: true };
+    });
+  }
+
+  return {
+    authorized,
+    total: (subs || []).length,
+    removedUnauthorized: unauthorizedIds.length,
+  };
+}
+
+export async function syncAuthorizedCollaborators(emails) {
+  const collaborators = [...new Set((emails || []).map(cleanEmail).filter(Boolean))]
+    .filter((email) => email !== OWNER_EMAIL);
+  await updatePushRegistry((registry) => {
+    registry.collaborators = collaborators;
+    return { value: true };
+  });
+  const cleanup = await cleanupUnauthorizedPush();
+  return { collaborators, removedUnauthorized: cleanup.removedUnauthorized };
+}
+
+export async function sendToAll(payload) {
+  const wp = configureWebPush();
+  const { authorized: subs, total, removedUnauthorized } = await cleanupUnauthorizedPush();
+  const sb = adminClient();
+  let sent = 0;
+  let removed = removedUnauthorized;
+  const errors = [];
+  for (const s of subs) {
     try {
-      await wp.sendNotification({ endpoint: s.endpoint, keys: s.keys }, JSON.stringify(payload), { TTL: 86400, urgency: "high" });
+      await wp.sendNotification(
+        { endpoint: s.endpoint, keys: s.keys },
+        JSON.stringify(payload),
+        { TTL: 86400, urgency: "high" },
+      );
       sent++;
     } catch (e) {
       errors.push(e?.statusCode || String(e?.message || e).slice(0, 120));
       if (e && (e.statusCode === 404 || e.statusCode === 410)) {
-        await sb.from("push_subscriptions").delete().eq("id", s.id); removed++;
+        await unregisterPushEndpoint(s.endpoint).catch(async () => {
+          await sb.from("push_subscriptions").delete().eq("id", s.id);
+        });
+        removed++;
       }
     }
   }
-  return { sent, removed, total: (subs || []).length, errors };
+  return { sent, removed, removedUnauthorized, total, authorized: subs.length, errors };
 }
+
 export function authorized(req) {
   const secret = process.env.CRON_SECRET;
   if (!secret) return false;

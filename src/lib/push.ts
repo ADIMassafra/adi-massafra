@@ -73,3 +73,25 @@ export async function ensureSubscribed(): Promise<void> {
     await enableNotifications();
   } catch { /* riproverà alla prossima apertura */ }
 }
+
+/**
+ * Account uscito, non autorizzato o collegato a un altro dispositivo:
+ * cancella dal server l'iscrizione push di questo telefono, così non
+ * riceve nessuna notifica anche se l'app resta installata. Non toglie
+ * il permesso del browser: un successivo accesso autorizzato sullo
+ * stesso dispositivo ricollega le notifiche in automatico.
+ */
+export async function removePushRegistration(): Promise<void> {
+  try {
+    if (!pushSupported()) return;
+    const reg = await registerServiceWorker();
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub) return;
+    await fetch("/api/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "unregister", endpoint: sub.endpoint }),
+    });
+    localStorage.removeItem("adi-notifiche");
+  } catch { /* il server cancella comunque le iscrizioni non autorizzate */ }
+}

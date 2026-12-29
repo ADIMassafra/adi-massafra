@@ -12,7 +12,7 @@ const STATE_ID = 6;
 const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
 
-function deviceHash(email, deviceId) {
+export function deviceHash(email, deviceId) {
   const pepper = process.env.SUPABASE_SERVICE_ROLE_KEY || "adi-massafra";
   return createHash("sha256").update(`${email}:${deviceId}:${pepper}`).digest("hex");
 }

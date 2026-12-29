@@ -240,7 +240,20 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     if (!supabase || !isOwner) return;
     const { data, error } = await supabase.from('admin_users').select('email').order('email');
     if (error) { setCollabError('Elenco collaboratori non caricato: riprova.'); return; }
-    setCollaboratori((data ?? []).map((r: { email: string }) => r.email));
+    const emails = (data ?? []).map((r: { email: string }) => r.email);
+    setCollaboratori(emails);
+    // Sincronizza l'elenco usato per le notifiche push: chi è stato
+    // revocato perde subito anche le notifiche sui suoi dispositivi.
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session) {
+        await fetch('/api/subscribe', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ action: 'sync-collaborators', emails }),
+        });
+      }
+    } catch { /* riproverà alla prossima apertura delle Impostazioni */ }
   }, [isOwner]);
   useEffect(() => { void loadCollaboratori(); }, [loadCollaboratori]);
 

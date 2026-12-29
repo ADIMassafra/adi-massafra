@@ -12,7 +12,7 @@ import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import { platformAuthenticatorAvailable, storedPasskey, verifyPasskey } from './lib/passkey';
 import { getDeviceId } from './lib/device';
 import ElencoIscritti from './Iscritti';
-import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
+import { currentPushState, enableNotifications, ensureSubscribed, removePushRegistration, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronRight, Fingerprint, LockKeyhole } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
@@ -106,6 +106,12 @@ export default function App() {
   useEffect(() => { void registerServiceWorker(); }, []);
   const contentsRequested = useRef(false);
   useEffect(() => {
+    // Senza accesso autorizzato nessuna notifica su questo telefono,
+    // anche con l'app installata: l'iscrizione push viene cancellata.
+    if (accessState === 'login' || accessState === 'blocked') {
+      void removePushRegistration();
+      return;
+    }
     if (accessState !== 'allowed') return;
     void ensureSubscribed();
     if (!contentsRequested.current) {
