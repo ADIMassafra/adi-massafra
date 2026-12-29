@@ -400,17 +400,14 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           g.motivo=c.motivo; gruppi.set(c.programma_codice,g);
         }
         const tutti=[...gruppi.entries()].sort((a,b)=>a[1].data.localeCompare(b[1].data));
+        // Solo iscrizioni in arrivo: programmi passati o annullati non
+        // compaiono nell'app (l'archivio resta nel foglio Google/backend).
         const inArrivo=tutti.filter(([,g])=>!g.motivo&&g.data>=oggi);
-        const archivio=tutti.filter(([,g])=>g.motivo||g.data<oggi).reverse();
-        const scheda=([k,g]:[string,Gruppo],storica:boolean)=>(
-          <ElencoIscritti key={k} codice={k} titolo={g.titolo} data={g.data} ora={g.ora}
-            voci={g.voci} motivo={g.motivo} storica={storica} onReload={loadIscrizioni} />);
         return(<>
           {inArrivo.length===0&&<p className="admin-desc">Nessuna iscrizione in arrivo.</p>}
-          {inArrivo.map(g=>scheda(g,false))}
-          {archivio.length>0&&<><h3 className="iscritti-archive-title">Archivio</h3>
-            <p className="admin-desc">Programmi passati o annullati: nomi e numeri restano qui e nella scheda archivio del foglio Google.</p>
-            {archivio.map(g=>scheda(g,true))}</>}
+          {inArrivo.map(([k,g])=>(
+            <ElencoIscritti key={k} codice={k} titolo={g.titolo} data={g.data} ora={g.ora}
+              voci={g.voci} onReload={loadIscrizioni} />))}
         </>);
       })()}
       </section>}

@@ -20,13 +20,12 @@ const dataIt = (d: string) => {
 // Cancella e "Aggiorna elenco". Usata sia dal programma (Programmi →
 // Elenco iscritti) sia da Impostazioni → Elenco iscritti, così il
 // pulsante si vede da entrambe le parti.
-export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociProp, motivo: motivoProp, storica = false, onReload }: {
+export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociProp, onReload }: {
   codice: string; titolo: string; data: string; ora?: string;
-  voci?: Iscrizione[]; motivo?: string; storica?: boolean;
+  voci?: Iscrizione[];
   onReload?: () => void | Promise<void>;
 }) {
   const [vociFetch, setVociFetch] = useState<Iscrizione[]>([]);
-  const [motivoFetch, setMotivoFetch] = useState<string | undefined>(undefined);
   const [adding, setAdding] = useState(false);
   const [nome, setNome] = useState('');
   const [cognome, setCognome] = useState('');
@@ -74,9 +73,6 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
     const r = await fetchRegistrations<Iscrizione>();
     setVociFetch(r.iscrizioni.filter((i) =>
       i.programma_codice === codice || (i.programma_titolo === titolo && i.programma_data === data)));
-    const c = r.cancellazioni.find((x) =>
-      x.programma_codice === codice || (x.programma_titolo === titolo && x.programma_data === data));
-    setMotivoFetch(c?.motivo);
   }, [codice, titolo, data]);
 
   useEffect(() => { if (!vociProp) void loadOwn(); }, [vociProp, loadOwn]);
@@ -87,7 +83,6 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
   }, [onReload, vociProp, loadOwn]);
 
   const voci = (vociProp ?? vociFetch).map((i) => counts[i.id] != null ? { ...i, partecipanti: counts[i.id] } : i);
-  const motivo = motivoProp ?? motivoFetch;
   const totale = voci.reduce((t, i) => t + i.partecipanti, 0);
 
   return (
@@ -95,18 +90,17 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
       <p className="iscritti-date">{dataIt(data)}{ora ? ` · ore ${ora}` : ''}</p>
       <h3>Elenco iscritti</h3>
       <p className="iscritti-programme">{titolo}</p>
-      {motivo && <p className="iscritti-cancelled">Annullata per: {motivo}</p>}
       <div className="card iscritti-total">
         <strong>Totale: {totale} {totale === 1 ? 'persona' : 'persone'}</strong>
         <span>{voci.length} {voci.length === 1 ? 'iscrizione' : 'iscrizioni'}</span>
       </div>
       {msg && !adding && <p className="error">{msg}</p>}
-      {!storica && !adding && (
+      {!adding && (
         <button className="primary iscritti-add" onClick={() => { setAdding(true); setNome(''); setCognome(''); setPeople(1); setMsg(''); }}>
           <Plus size={20} aria-hidden /> Aggiungi iscritto
         </button>
       )}
-      {!storica && adding && (
+      {adding && (
         <div className="form iscritti-form">
           <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Es. Mario" autoComplete="given-name" required /></label>
           <label>Cognome<input value={cognome} onChange={(e) => setCognome(e.target.value)} placeholder="Es. Rossi" autoComplete="family-name" required /></label>
@@ -143,35 +137,27 @@ export default function ElencoIscritti({ codice, titolo, data, ora, voci: vociPr
             <div className="iscritto-row">
               <strong>{i.nome} {i.cognome}</strong>
               <div className="iscritto-count">
-                {!storica && (
                   <button aria-label="Una persona in meno" disabled={i.partecipanti <= 1}
                     onClick={() => changeCount(i, i.partecipanti - 1)}>
                     <Minus size={20} aria-hidden />
                   </button>
-                )}
                 <span><strong>{i.partecipanti}</strong> {i.partecipanti === 1 ? 'persona' : 'persone'}</span>
-                {!storica && (
                   <button aria-label="Una persona in più"
                     onClick={() => changeCount(i, i.partecipanti + 1)}>
                     <Plus size={20} aria-hidden />
                   </button>
-                )}
               </div>
             </div>
-            {!storica && (
               <button className="iscritto-delete"
                 onClick={async () => { if (confirm('Cancellare questa iscrizione?')) { await registrationAdmin('delete', i); void reload(); } }}>
                 <Trash2 size={18} aria-hidden /> Cancella
               </button>
-            )}
           </div>
         ))}
       </div>
-      {!storica && (
         <button className="iscritti-refresh" onClick={() => void reload()}>
           <RefreshCw size={18} aria-hidden /> Aggiorna elenco
         </button>
-      )}
     </div>
   );
 }
