@@ -213,7 +213,7 @@ export async function cleanupUnauthorizedPush() {
     liveKeys.add(key);
     const entry = registry.subscriptions[key];
     if (isAuthorizedPushEntry(entry, readers, registry.collaborators)) {
-      authorized.push(sub);
+      authorized.push({ ...sub, entry });
     } else {
       unauthorizedIds.push(sub.id);
       unauthorizedKeys.add(key);
@@ -263,9 +263,8 @@ export async function syncAuthorizedCollaborators(emails) {
   return { collaborators, removedUnauthorized: cleanup.removedUnauthorized };
 }
 
-export async function sendToAll(payload) {
+async function sendToSubscriptions(payload, subs, total, removedUnauthorized) {
   const wp = configureWebPush();
-  const { authorized: subs, total, removedUnauthorized } = await cleanupUnauthorizedPush();
   const sb = adminClient();
   let sent = 0;
   let removed = removedUnauthorized;
@@ -289,6 +288,21 @@ export async function sendToAll(payload) {
     }
   }
   return { sent, removed, removedUnauthorized, total, authorized: subs.length, errors };
+}
+
+export async function sendToAll(payload) {
+  const { authorized: subs, total, removedUnauthorized } = await cleanupUnauthorizedPush();
+  return sendToSubscriptions(payload, subs, total, removedUnauthorized);
+}
+
+// Notifiche riservate al proprietario (es. nuova richiesta lettore):
+// partono solo verso dispositivi registrati con ruolo owner ed
+// email del proprietario, mai a collaboratori o lettori.
+export async function sendToOwner(payload) {
+  const { authorized, total, removedUnauthorized } = await cleanupUnauthorizedPush();
+  const subs = authorized.filter((sub) =>
+    sub.entry?.role === "owner" && cleanEmail(sub.entry?.email) === OWNER_EMAIL);
+  return sendToSubscriptions(payload, subs, total, removedUnauthorized);
 }
 
 export function authorized(req) {

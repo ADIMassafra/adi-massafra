@@ -1,5 +1,5 @@
 import { createHash } from "crypto";
-import { adminClient } from "./_push.js";
+import { adminClient, sendToOwner } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
@@ -129,6 +129,22 @@ const hasProfile = (readers, profiles, email) => {
   return Boolean(validName(p?.nome) && validName(p?.cognome));
 };
 
+// Push solo al proprietario per una nuova richiesta lettore.
+// Un errore push non deve bloccare accesso o iscrizione.
+async function notifyOwnerNewRequest(email, nome, cognome) {
+  const who = [cleanName(nome), cleanName(cognome)].filter(Boolean).join(" ") || email;
+  try {
+    await sendToOwner({
+      title: "Nuova richiesta lettore",
+      body: `${who} chiede l’accesso all’app. Aprilo in Impostazioni → Lettori autorizzati.`,
+      url: "/",
+      tag: `adi-richiesta-${email}`,
+    });
+  } catch (e) {
+    console.error("push nuova richiesta:", e?.message || e);
+  }
+}
+
 export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   const auth = await requireUser(req);
   if (auth.error) return auth;
@@ -159,7 +175,8 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
       if (!req || changed || (needsProfile && !req.needsProfile)) {
         requests[auth.email] = { status: "pending", requestedAt: req?.requestedAt || new Date().toISOString(),
           nome: profiles[auth.email]?.nome || null, cognome: profiles[auth.email]?.cognome || null };
-        return { value: { ok: false, code: needsProfile ? "profile" : "pending" } };
+        return { value: { ok: false, code: needsProfile ? "profile" : "pending",
+          newRequest: !req, nome: profiles[auth.email]?.nome, cognome: profiles[auth.email]?.cognome } };
       }
       return { skipWrite: true, value: { ok: false, code: needsProfile ? "profile" : "pending" } };
     }
@@ -184,6 +201,9 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     readers[auth.email] = record;
     return { value: { ok: true, claimed, needsProfile } };
   });
+  if (outcome.newRequest) {
+    await notifyOwnerNewRequest(auth.email, outcome.nome, outcome.cognome);
+  }
   if (!outcome.ok) {
     return {
       error: outcome.code === "device"
@@ -250,10 +270,11 @@ async function passwordState(email, password) {
 }
 
 async function recordRequest(email, nome, cognome) {
-  await updateState((readers, profiles, requests) => {
+  const isNew = await updateState((readers, profiles, requests) => {
     if (readers[email] || requests[email]?.status === "rejected") {
-      return { skipWrite: true, value: true };
+      return { skipWrite: true, value: false };
     }
+    const created = !requests[email];
     profiles[email] = { nome, cognome };
     requests[email] = {
       status: "pending",
@@ -261,8 +282,9 @@ async function recordRequest(email, nome, cognome) {
       nome,
       cognome,
     };
-    return { value: true };
+    return { value: created };
   });
+  if (isNew) await notifyOwnerNewRequest(email, nome, cognome);
 }
 
 export async function signUpReader(rawNome, rawCognome, rawEmail, rawPassword) {
@@ -338,16 +360,17 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   const collaborator = await isCollaborator(auth.email, auth.token);
   const device = String(deviceId || "").trim();
   const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
-  return updateState((readers, profiles, requests) => {
+  const result = await updateState((readers, profiles, requests) => {
     if (!collaborator) {
       const record = readers[auth.email];
       if (!record) {
         if (requests[auth.email]?.status === "rejected") {
           return { skipWrite: true, value: { error: "Richiesta non autorizzata.", status: 403, code: "rejected", email: auth.email } };
         }
+        const newRequest = !requests[auth.email];
         profiles[auth.email] = { nome, cognome };
         requests[auth.email] = { status: "pending", requestedAt: requests[auth.email]?.requestedAt || new Date().toISOString(), nome, cognome };
-        return { value: { ok: true, email: auth.email, role: "pending" } };
+        return { value: { ok: true, email: auth.email, role: "pending", newRequest } };
       }
       if (!hash || (record.deviceHash && record.deviceHash !== hash)) {
         return { skipWrite: true, value: { error: "account già collegato a un altro dispositivo", status: 403, code: "device", email: auth.email } };
@@ -359,6 +382,8 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
     applyProfile(readers, profiles, auth.email, { nome, cognome });
     return { value: { ok: true, email: auth.email, role: auth.isOwner ? "owner" : collaborator ? "collaborator" : "reader" } };
   });
+  if (result.newRequest) await notifyOwnerNewRequest(auth.email, nome, cognome);
+  return result;
 }
 
 export async function listReaders() {
