@@ -1,5 +1,6 @@
 import {
-  addReader, checkReaderAccess, listReaders, removeReader, requireUser, resetReaderDevice,
+  addReader, checkReaderAccess, listProfiles, listReaders, removeReader, requireUser,
+  resetReaderDevice, saveOwnProfile,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
 
@@ -18,12 +19,21 @@ export default async function handler(req, res) {
       }
       return res.status(200).json({ ok: true, email: access.email, role: access.role });
     }
+    if (action === "save-profile") {
+      const result = await saveOwnProfile(req, req.body?.deviceId, req.body?.nome, req.body?.cognome);
+      if (result.error) {
+        return res.status(result.status).json({ ok: false, error: result.error, code: result.code, email: result.email });
+      }
+      return res.status(200).json({ ok: true, email: result.email, role: result.role });
+    }
 
     const auth = await requireUser(req);
     if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error, code: auth.code });
     if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo il proprietario può gestire i lettori." });
 
-    if (action === "list") return res.status(200).json({ ok: true, readers: await listReaders() });
+    if (action === "list") {
+      return res.status(200).json({ ok: true, readers: await listReaders(), profiles: await listProfiles() });
+    }
     const result = action === "add"
       ? await addReader(req.body?.email, auth.token)
       : action === "reset-device"
@@ -37,7 +47,9 @@ export default async function handler(req, res) {
     if (action === "remove" || action === "reset-device") {
       await removePushForEmail(result.email).catch((e) => console.error("push cleanup:", e?.message || e));
     }
-    return res.status(200).json({ ok: true, email: result.email, readers: await listReaders() });
+    return res.status(200).json({
+      ok: true, email: result.email, readers: await listReaders(), profiles: await listProfiles(),
+    });
   } catch (e) {
     console.error("reader-access:", e?.message || e);
     return res.status(500).json({ ok: false, error: "Accesso non verificato: riprova tra poco." });

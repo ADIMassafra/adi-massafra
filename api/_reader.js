@@ -12,6 +12,20 @@ const STATE_ID = 6;
 const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
 
+// Nome e cognome scritti al primo accesso: li vede solo il
+// proprietario, negli elenchi Lettori/Collaboratori autorizzati.
+export const cleanName = (value) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 60);
+const validName = (value) => {
+  const name = cleanName(value);
+  return name.length >= 1 && !/[<>{}]/.test(name);
+};
+export function profileFromMetadata(user) {
+  const meta = user?.user_metadata || {};
+  const nome = cleanName(meta.nome || meta.given_name || meta.first_name);
+  const cognome = cleanName(meta.cognome || meta.family_name || meta.last_name);
+  return validName(nome) && validName(cognome) ? { nome, cognome } : null;
+}
+
 export function deviceHash(email, deviceId) {
   const pepper = process.env.SUPABASE_SERVICE_ROLE_KEY || "adi-massafra";
   return createHash("sha256").update(`${email}:${deviceId}:${pepper}`).digest("hex");
@@ -29,7 +43,7 @@ export async function requireUser(req) {
   const user = await userRes.json();
   const email = cleanEmail(user.email);
   if (!email) return { error: "sessione non valida", status: 401, code: "login" };
-  return { email, token, isOwner: email === OWNER_EMAIL };
+  return { email, token, isOwner: email === OWNER_EMAIL, profile: profileFromMetadata(user) };
 }
 
 export async function isCollaborator(email, token) {
@@ -61,33 +75,57 @@ async function readState(sb) {
   const { data, error } = await sb.from("push_state").select("seen,aggiornato_il").eq("id", STATE_ID).maybeSingle();
   if (error) throw error;
   const readers = data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
-  return { readers, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  const profiles = data?.seen?.profiles && typeof data.seen.profiles === "object" ? data.seen.profiles : {};
+  return { readers, profiles, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
 // contemporanee non si sovrascrivono; chi perde rilegge e riprova.
-async function updateReaders(mutator) {
+// Nello stesso stato stanno lettori e profili (nome/cognome di
+// lettori e collaboratori, visibili solo al proprietario).
+async function updateState(mutator) {
   const sb = adminClient();
   for (let attempt = 0; attempt < 8; attempt += 1) {
     const state = await readState(sb);
     const readers = structuredClone(state.readers);
-    const result = mutator(readers);
+    const profiles = structuredClone(state.profiles);
+    const result = mutator(readers, profiles);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
   }
   throw new Error("Operazione non riuscita: riprova tra poco.");
 }
+const updateReaders = updateState;
+
+// Salva nome/cognome (dal primo accesso o dal completamento una
+// tantum) solo se diversi da quelli già salvati.
+function applyProfile(readers, profiles, email, profile) {
+  if (!profile) return false;
+  const cur = profiles[email];
+  let changed = !cur || cur.nome !== profile.nome || cur.cognome !== profile.cognome;
+  if (changed) profiles[email] = { nome: profile.nome, cognome: profile.cognome };
+  const record = readers[email];
+  if (record && (record.nome !== profile.nome || record.cognome !== profile.cognome)) {
+    record.nome = profile.nome; record.cognome = profile.cognome;
+    readers[email] = record; changed = true;
+  }
+  return changed;
+}
+const hasProfile = (readers, profiles, email) => {
+  const p = profiles[email] || readers[email];
+  return Boolean(validName(p?.nome) && validName(p?.cognome));
+};
 
 export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   const auth = await requireUser(req);
@@ -97,10 +135,19 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return { error: "dispositivo non riconosciuto", status: 400, code: "device" };
   }
   if (await isCollaborator(auth.email, auth.token)) {
-    return { ...auth, role: auth.isOwner ? "owner" : "collaborator" };
+    const role = auth.isOwner ? "owner" : "collaborator";
+    const outcome = await updateState((readers, profiles) => {
+      const changed = applyProfile(readers, profiles, auth.email, auth.profile);
+      const needsProfile = !auth.isOwner && !hasProfile(readers, profiles, auth.email);
+      return changed ? { value: { needsProfile } } : { skipWrite: true, value: { needsProfile } };
+    });
+    if (outcome.needsProfile) {
+      return { error: "scrivi nome e cognome", status: 403, code: "profile", email: auth.email, role };
+    }
+    return { ...auth, role };
   }
   const hash = deviceHash(auth.email, device);
-  const outcome = await updateReaders((readers) => {
+  const outcome = await updateState((readers, profiles) => {
     const record = readers[auth.email];
     if (!record) return { skipWrite: true, value: { ok: false, code: "unauthorized" } };
     if (record.deviceHash && record.deviceHash !== hash) {
@@ -112,14 +159,16 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
       return { skipWrite: true, value: { ok: false, code: "device" } };
     }
     const claimed = !record.deviceHash;
+    const profileChanged = applyProfile(readers, profiles, auth.email, auth.profile);
+    const needsProfile = !hasProfile(readers, profiles, auth.email);
     const last = Date.parse(record.lastAccessAt || "");
-    if (!claimed && Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
-      return { skipWrite: true, value: { ok: true, claimed: false } };
+    if (!claimed && !profileChanged && Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
+      return { skipWrite: true, value: { ok: true, claimed: false, needsProfile } };
     }
     record.deviceHash = hash;
     record.lastAccessAt = new Date().toISOString();
     readers[auth.email] = record;
-    return { value: { ok: true, claimed } };
+    return { value: { ok: true, claimed, needsProfile } };
   });
   if (!outcome.ok) {
     return {
@@ -131,20 +180,66 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
       email: auth.email,
     };
   }
+  if (outcome.needsProfile) {
+    return { error: "scrivi nome e cognome", status: 403, code: "profile", email: auth.email, role: "reader" };
+  }
   return { ...auth, role: "reader", claimed: outcome.claimed };
+}
+
+// Completamento nome/cognome per chi aveva già l'account prima di
+// questa funzione: una sola volta, poi non viene più chiesto.
+export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
+  const nome = cleanName(rawNome);
+  const cognome = cleanName(rawCognome);
+  if (!validName(nome)) return { error: "Inserisci il nome.", status: 400 };
+  if (!validName(cognome)) return { error: "Inserisci il cognome.", status: 400 };
+  const auth = await requireUser(req);
+  if (auth.error) return auth;
+  const collaborator = await isCollaborator(auth.email, auth.token);
+  const device = String(deviceId || "").trim();
+  const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
+  return updateState((readers, profiles) => {
+    if (!collaborator) {
+      const record = readers[auth.email];
+      if (!record) return { skipWrite: true, value: { error: "Questa email non è ancora autorizzata.", status: 403, code: "unauthorized", email: auth.email } };
+      if (!hash || (record.deviceHash && record.deviceHash !== hash)) {
+        return { skipWrite: true, value: { error: "account già collegato a un altro dispositivo", status: 403, code: "device", email: auth.email } };
+      }
+      if (!record.deviceHash) record.deviceHash = hash;
+      record.lastAccessAt = new Date().toISOString();
+      readers[auth.email] = record;
+    }
+    applyProfile(readers, profiles, auth.email, { nome, cognome });
+    return { value: { ok: true, email: auth.email, role: auth.isOwner ? "owner" : collaborator ? "collaborator" : "reader" } };
+  });
 }
 
 export async function listReaders() {
   const sb = adminClient();
-  const { readers } = await readState(sb);
+  const { readers, profiles } = await readState(sb);
   return Object.entries(readers)
     .map(([email, record]) => ({
       email,
+      nome: cleanName(profiles[email]?.nome || record?.nome) || null,
+      cognome: cleanName(profiles[email]?.cognome || record?.cognome) || null,
       deviceRegistered: Boolean(record?.deviceHash),
       authorizedAt: record?.authorizedAt || null,
       lastAccessAt: record?.lastAccessAt || null,
     }))
     .sort((a, b) => a.email.localeCompare(b.email));
+}
+
+// Profili nome/cognome per l'elenco collaboratori del proprietario.
+export async function listProfiles() {
+  const sb = adminClient();
+  const { profiles } = await readState(sb);
+  const out = {};
+  for (const [email, p] of Object.entries(profiles)) {
+    if (validName(p?.nome) && validName(p?.cognome)) {
+      out[email] = { nome: cleanName(p.nome), cognome: cleanName(p.cognome) };
+    }
+  }
+  return out;
 }
 
 export async function addReader(rawEmail, token) {
@@ -171,9 +266,10 @@ export async function resetReaderDevice(rawEmail) {
 
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
-  return updateReaders((readers) => {
+  return updateReaders((readers, profiles) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Lettore non trovato.", status: 404 } };
     delete readers[email];
+    delete profiles[email];
     return { value: { ok: true, email } };
   });
 }

@@ -74,7 +74,7 @@ export default function App() {
   // Accesso lettori: senza email autorizzata e dispositivo collegato
   // non si caricano e non si mostrano i contenuti. Proprietario e
   // collaboratori usano lo stesso account, anche su più dispositivi.
-  const [accessState, setAccessState] = useState<'checking'|'login'|'blocked'|'allowed'|'error'|'recovery'>(
+  const [accessState, setAccessState] = useState<'checking'|'login'|'blocked'|'allowed'|'error'|'recovery'|'profile'>(
     () => window.location.hash.includes('type=recovery') ? 'recovery' : 'checking');
   const [accessEmail, setAccessEmail] = useState('');
   const [accessCode, setAccessCode] = useState('');
@@ -185,7 +185,9 @@ export default function App() {
         setAccessEmail(body.email || session.user.email || '');
         setAdminEmail(null);
         setAccessCode(body.code || 'unauthorized');
-        setAccessState('blocked');
+        // Account già esistente senza nome/cognome: li scrive una
+        // sola volta, poi entra normalmente.
+        setAccessState(body.code === 'profile' ? 'profile' : 'blocked');
         return;
       }
       if (!quiet) setAccessState('error');
@@ -379,9 +381,12 @@ export default function App() {
 // Primo avvio lettore: schermata minimal approvata da Ezio. Nessun
 // contenuto viene caricato finché email e dispositivo non sono ok.
 function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthenticated }: {
-  state: 'checking'|'login'|'blocked'|'error'|'recovery';
+  state: 'checking'|'login'|'blocked'|'error'|'recovery'|'profile';
   email: string; code: string; onRetry: () => void; onAuthenticated: () => void;
 }) {
+  const [nome, setNome] = useState('');
+  const [cognome, setCognome] = useState('');
+  const [firstAccess, setFirstAccess] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -416,6 +421,35 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
       setBusy(false);
     }}>Usa un’altra email</button>
   </>);
+  if (state === 'profile') return shell(<div className="reader-gate-form">
+    <input type="text" autoComplete="given-name" placeholder="Nome"
+      value={nome} onChange={(e) => setNome(e.target.value)} />
+    <input type="text" autoComplete="family-name" placeholder="Cognome"
+      value={cognome} onChange={(e) => setCognome(e.target.value)} />
+    {msg && <p className="reader-gate-msg">{msg}</p>}
+    <button className="reader-gate-primary" disabled={busy} onClick={async () => {
+      if (!nome.trim()) { setMsg('Inserisci il nome.'); return; }
+      if (!cognome.trim()) { setMsg('Inserisci il cognome.'); return; }
+      if (!supabase) return;
+      setBusy(true); setMsg('');
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) { setMsg('Accedi di nuovo, poi riprova.'); return; }
+        const res = await fetch('/api/reader-access', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+          body: JSON.stringify({ action: 'save-profile', deviceId: getDeviceId(), nome: nome.trim(), cognome: cognome.trim() }),
+        });
+        const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
+        if (!res.ok || !body.ok) { setMsg(body.error || 'Salvataggio non riuscito: riprova tra poco.'); return; }
+        // Anche nei dati dell'account, così restano collegati all'email.
+        await supabase.auth.updateUser({ data: { nome: nome.trim(), cognome: cognome.trim() } }).catch(() => null);
+        onAuthenticated();
+      } catch {
+        setMsg('Salvataggio non riuscito: controlla la connessione e riprova.');
+      } finally { setBusy(false); }
+    }}>{busy ? 'Attendi…' : 'Salva e accedi'}</button>
+  </div>);
   if (state === 'recovery') return shell(<div className="reader-gate-form">
     <input type="password" autoComplete="new-password" placeholder="Nuova password"
       value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
@@ -445,12 +479,17 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
     else onAuthenticated();
   };
   const signUp = async () => {
+    if (!nome.trim()) { setMsg('Inserisci il nome.'); return; }
+    if (!cognome.trim()) { setMsg('Inserisci il cognome.'); return; }
     if (!supabase || !cleanEmail || password.length < 6) {
       setMsg('Per il primo accesso scrivi la tua email e scegli una password di almeno 6 caratteri.');
       return;
     }
     setBusy(true); setMsg('');
-    const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password });
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail, password,
+      options: { data: { nome: nome.trim(), cognome: cognome.trim() } },
+    });
     setBusy(false);
     if (error) setMsg('Primo accesso non riuscito: forse hai già un account, prova ad accedere.');
     else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi.');
@@ -469,17 +508,32 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
   };
 
   return shell(<div className="reader-gate-form">
+    {firstAccess && <>
+      <input type="text" autoComplete="given-name" placeholder="Nome"
+        value={nome} onChange={(e) => setNome(e.target.value)} />
+      <input type="text" autoComplete="family-name" placeholder="Cognome"
+        value={cognome} onChange={(e) => setCognome(e.target.value)} />
+    </>}
     <input type="email" autoComplete="email" inputMode="email" placeholder="Email"
       value={email} onChange={(e) => setEmail(e.target.value)} />
-    <input type="password" autoComplete="current-password" placeholder="Password"
+    <input type="password" autoComplete={firstAccess ? 'new-password' : 'current-password'} placeholder="Password"
       value={password} onChange={(e) => setPassword(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter') void signIn(); }} />
+      onKeyDown={(e) => { if (e.key === 'Enter') void (firstAccess ? signUp() : signIn()); }} />
     {msg && <p className="reader-gate-msg">{msg}</p>}
-    <button className="reader-gate-primary" disabled={busy} onClick={() => void signIn()}>
-      {busy ? 'Attendi…' : 'Accedi'}
-    </button>
-    <button className="reader-gate-first" disabled={busy} onClick={() => void signUp()}>Primo accesso</button>
-    <button className="reader-gate-link" disabled={busy} onClick={() => void forgot()}>Password dimenticata?</button>
+    {firstAccess ? <>
+      <button className="reader-gate-primary" disabled={busy} onClick={() => void signUp()}>
+        {busy ? 'Attendi…' : 'Crea account'}
+      </button>
+      <button className="reader-gate-link" disabled={busy}
+        onClick={() => { setFirstAccess(false); setMsg(''); }}>Torna ad Accedi</button>
+    </> : <>
+      <button className="reader-gate-primary" disabled={busy} onClick={() => void signIn()}>
+        {busy ? 'Attendi…' : 'Accedi'}
+      </button>
+      <button className="reader-gate-first" disabled={busy}
+        onClick={() => { setFirstAccess(true); setMsg(''); }}>Primo accesso</button>
+      <button className="reader-gate-link" disabled={busy} onClick={() => void forgot()}>Password dimenticata?</button>
+    </>}
   </div>);
 }
 

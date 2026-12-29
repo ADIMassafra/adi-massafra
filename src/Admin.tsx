@@ -141,7 +141,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [recovery, setRecovery] = useState(() => window.location.hash.includes('type=recovery'));
   const [collaboratori, setCollaboratori] = useState<string[]>([]);
   const [nuovaEmail, setNuovaEmail] = useState('');
-  type Lettore = { email: string; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
+  type Lettore = { email: string; nome?: string | null; cognome?: string | null; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
+  const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
   const [nuovaEmailLettore, setNuovaEmailLettore] = useState('');
   const [lettoriMsg, setLettoriMsg] = useState('');
@@ -266,9 +267,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({ action, email }),
     });
-    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; readers?: Lettore[] };
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; readers?: Lettore[]; profiles?: Record<string, { nome: string; cognome: string }> };
     if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
     if (body.readers) setLettori(body.readers);
+    if (body.profiles) setProfili(body.profiles);
     return body;
   }, []);
   const loadLettori = useCallback(async () => {
@@ -474,7 +476,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {lettori.length === 0 && <p className="admin-desc">Nessun lettore autorizzato.</p>}
           {lettori.map((lettore) => (
             <div key={lettore.email} className="card">
-              <strong>{lettore.email}</strong>
+              {lettore.nome && lettore.cognome
+                ? <><strong className="person-name">{lettore.nome} {lettore.cognome}</strong>
+                    <p className="person-email">{lettore.email}</p></>
+                : <strong>{lettore.email}</strong>}
               <p className="admin-desc">{lettore.deviceRegistered
                 ? '1 dispositivo collegato'
                 : 'Nessun dispositivo collegato: il primo accesso collegherà quel dispositivo.'}</p>
@@ -525,11 +530,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               void loadCollaboratori();
             }}>Autorizza collaboratore</button>
           </div>
-          {collaboratori.map((em) => (
+          {collaboratori.map((em) => {
+            const profilo = profili[em.toLowerCase()];
+            return (
             <div key={em} className="card">
-              <strong>{em}</strong>
+              {profilo
+                ? <><strong className="person-name">{profilo.nome} {profilo.cognome}</strong>
+                    <p className="person-email">{em}{em.toLowerCase() === OWNER_EMAIL ? ' — proprietario' : ''}</p></>
+                : <strong>{em}</strong>}
               {em.toLowerCase() === OWNER_EMAIL
-                ? <span> — proprietario</span>
+                ? (profilo ? null : <span> — proprietario</span>)
                 : (
                   <div className="contact-actions">
                     <button onClick={async () => {
@@ -543,7 +553,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   </div>
                 )}
             </div>
-          ))}
+            );
+          })}
         </section>
       )}
       {view === 'iscritti' && <section className="iscritti-page">
