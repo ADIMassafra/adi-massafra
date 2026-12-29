@@ -76,7 +76,8 @@ async function readState(sb) {
   if (error) throw error;
   const readers = data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
   const profiles = data?.seen?.profiles && typeof data.seen.profiles === "object" ? data.seen.profiles : {};
-  return { readers, profiles, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  const requests = data?.seen?.requests && typeof data.seen.requests === "object" ? data.seen.requests : {};
+  return { readers, profiles, requests, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -89,17 +90,18 @@ async function updateState(mutator) {
     const state = await readState(sb);
     const readers = structuredClone(state.readers);
     const profiles = structuredClone(state.profiles);
-    const result = mutator(readers, profiles);
+    const requests = structuredClone(state.requests);
+    const result = mutator(readers, profiles, requests);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers, profiles }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles, requests }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -147,9 +149,21 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return { ...auth, role };
   }
   const hash = deviceHash(auth.email, device);
-  const outcome = await updateState((readers, profiles) => {
+  const outcome = await updateState((readers, profiles, requests) => {
     const record = readers[auth.email];
-    if (!record) return { skipWrite: true, value: { ok: false, code: "unauthorized" } };
+    if (!record) {
+      const req = requests[auth.email];
+      if (req?.status === "rejected") return { skipWrite: true, value: { ok: false, code: "rejected" } };
+      const changed = applyProfile(readers, profiles, auth.email, auth.profile);
+      const needsProfile = !hasProfile(readers, profiles, auth.email);
+      if (!req || changed || (needsProfile && !req.needsProfile)) {
+        requests[auth.email] = { status: "pending", requestedAt: req?.requestedAt || new Date().toISOString(),
+          nome: profiles[auth.email]?.nome || null, cognome: profiles[auth.email]?.cognome || null };
+        return { value: { ok: false, code: needsProfile ? "profile" : "pending" } };
+      }
+      return { skipWrite: true, value: { ok: false, code: needsProfile ? "profile" : "pending" } };
+    }
+    if (requests[auth.email]) delete requests[auth.email];
     if (record.deviceHash && record.deviceHash !== hash) {
       return { skipWrite: true, value: { ok: false, code: "device" } };
     }
@@ -174,7 +188,13 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return {
       error: outcome.code === "device"
         ? "account già collegato a un altro dispositivo"
-        : "email non autorizzata",
+        : outcome.code === "pending"
+          ? "richiesta in attesa di autorizzazione"
+          : outcome.code === "rejected"
+            ? "richiesta non autorizzata"
+            : outcome.code === "profile"
+              ? "scrivi nome e cognome"
+              : "email non autorizzata",
       status: 403,
       code: outcome.code,
       email: auth.email,
@@ -198,10 +218,17 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   const collaborator = await isCollaborator(auth.email, auth.token);
   const device = String(deviceId || "").trim();
   const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
-  return updateState((readers, profiles) => {
+  return updateState((readers, profiles, requests) => {
     if (!collaborator) {
       const record = readers[auth.email];
-      if (!record) return { skipWrite: true, value: { error: "Questa email non è ancora autorizzata.", status: 403, code: "unauthorized", email: auth.email } };
+      if (!record) {
+        if (requests[auth.email]?.status === "rejected") {
+          return { skipWrite: true, value: { error: "Richiesta non autorizzata.", status: 403, code: "rejected", email: auth.email } };
+        }
+        profiles[auth.email] = { nome, cognome };
+        requests[auth.email] = { status: "pending", requestedAt: requests[auth.email]?.requestedAt || new Date().toISOString(), nome, cognome };
+        return { value: { ok: true, email: auth.email, role: "pending" } };
+      }
       if (!hash || (record.deviceHash && record.deviceHash !== hash)) {
         return { skipWrite: true, value: { error: "account già collegato a un altro dispositivo", status: 403, code: "device", email: auth.email } };
       }
@@ -242,6 +269,50 @@ export async function listProfiles() {
   return out;
 }
 
+export async function listRequests() {
+  const sb = adminClient();
+  const { requests, profiles } = await readState(sb);
+  return Object.entries(requests).map(([email, q]) => ({
+    email, status: q?.status === "rejected" ? "rejected" : "pending",
+    nome: cleanName(profiles[email]?.nome || q?.nome) || null,
+    cognome: cleanName(profiles[email]?.cognome || q?.cognome) || null,
+    requestedAt: q?.requestedAt || null,
+  })).sort((a,b)=>String(a.requestedAt||"").localeCompare(String(b.requestedAt||"")));
+}
+async function sendAccessEmail(email) {
+  const anon = process.env.VITE_SUPABASE_ANON_KEY;
+  if (!anon) return false;
+  try {
+    const r = await fetch(`${URL_SB}/auth/v1/otp`, { method:"POST",
+      headers:{ apikey: anon, "Content-Type":"application/json" },
+      body: JSON.stringify({ email, create_user:false, options:{ email_redirect_to:"https://adi-massafra.vercel.app/" } }) });
+    return r.ok;
+  } catch { return false; }
+}
+export async function approveReader(rawEmail, token) {
+  const email = cleanEmail(rawEmail);
+  if (!validEmail(email)) return { error:"Scrivi un’email valida.", status:400 };
+  if (await isCollaborator(email, token)) return { error:"Questa email è già proprietario o collaboratore.", status:409 };
+  const result = await updateState((readers, profiles, requests) => {
+    const q = requests[email];
+    if (!q && !readers[email]) return { skipWrite:true, value:{ error:"Richiesta non trovata.", status:404 } };
+    if (q?.nome && q?.cognome) profiles[email] = { nome:q.nome, cognome:q.cognome };
+    if (!readers[email]) readers[email] = { deviceHash:null, authorizedAt:new Date().toISOString(), lastAccessAt:null,
+      nome:profiles[email]?.nome||null, cognome:profiles[email]?.cognome||null };
+    delete requests[email];
+    return { value:{ ok:true, email } };
+  });
+  if (result.error) return result;
+  return { ...result, emailSent: await sendAccessEmail(email) };
+}
+export async function rejectReader(rawEmail) {
+  const email = cleanEmail(rawEmail);
+  return updateState((readers, profiles, requests) => {
+    if (!requests[email]) return { skipWrite:true, value:{ error:"Richiesta non trovata.", status:404 } };
+    requests[email] = { ...requests[email], status:"rejected", rejectedAt:new Date().toISOString() };
+    return { value:{ ok:true, email } };
+  });
+}
 export async function addReader(rawEmail, token) {
   const email = cleanEmail(rawEmail);
   if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
@@ -266,10 +337,11 @@ export async function resetReaderDevice(rawEmail) {
 
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
-  return updateReaders((readers, profiles) => {
+  return updateReaders((readers, profiles, requests) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Lettore non trovato.", status: 404 } };
     delete readers[email];
     delete profiles[email];
+    delete requests[email];
     return { value: { ok: true, email } };
   });
 }

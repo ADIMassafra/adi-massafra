@@ -412,7 +412,11 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
     <p className="reader-gate-msg">
       {code === 'device'
         ? 'Questo account è già collegato a un altro dispositivo. Per cambiare dispositivo chiedi il reset al responsabile.'
-        : 'Questa email non è ancora autorizzata. Chiedi l’autorizzazione al responsabile.'}
+        : code === 'pending'
+          ? 'Richiesta inviata: appena il responsabile ti autorizza, ti arriva un’email con il link per entrare. Aprilo sul dispositivo che userai.'
+          : code === 'rejected'
+            ? 'La tua richiesta non è stata autorizzata. Parla con il responsabile.'
+            : 'Questa email non è ancora autorizzata. Chiedi l’autorizzazione al responsabile.'}
     </p>
     {blockedEmail && <p className="reader-gate-email">{blockedEmail}</p>}
     <button className="reader-gate-link" disabled={busy} onClick={async () => {
@@ -492,7 +496,7 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
     });
     setBusy(false);
     if (error) setMsg('Primo accesso non riuscito: forse hai già un account, prova ad accedere.');
-    else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi.');
+    else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi: la tua richiesta arriverà al responsabile.');
     else onAuthenticated();
   };
   const forgot = async () => {

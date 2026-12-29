@@ -144,6 +144,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   type Lettore = { email: string; nome?: string | null; cognome?: string | null; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
   const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
+  type Richiesta = { email: string; nome?: string | null; cognome?: string | null; status: 'pending'|'rejected'; requestedAt?: string | null };
+  const [richieste, setRichieste] = useState<Richiesta[]>([]);
   const [nuovaEmailLettore, setNuovaEmailLettore] = useState('');
   const [lettoriMsg, setLettoriMsg] = useState('');
   const [lettoriError, setLettoriError] = useState('');
@@ -267,9 +269,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({ action, email }),
     });
-    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; readers?: Lettore[]; profiles?: Record<string, { nome: string; cognome: string }> };
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; emailSent?: boolean; readers?: Lettore[]; requests?: Richiesta[]; profiles?: Record<string, { nome: string; cognome: string }> };
     if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
     if (body.readers) setLettori(body.readers);
+    if (body.requests) setRichieste(body.requests);
     if (body.profiles) setProfili(body.profiles);
     return body;
   }, []);
@@ -379,7 +382,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {[
             { view: 'password' as const, label: 'Cambia password', sub: 'Password del tuo account', Icon: KeyRound },
             { view: 'sblocco' as const, label: 'Sblocco dispositivo', sub: 'Impronta, volto, PIN o segno', Icon: Fingerprint },
-            ...(isOwner ? [{ view: 'lettori' as const, label: 'Lettori autorizzati', sub: 'Un solo dispositivo per lettore', Icon: BookOpenCheck }] : []),
+            ...(isOwner ? [{ view: 'lettori' as const, label: 'Lettori autorizzati', sub: richieste.some(r=>r.status==='pending') ? `${richieste.filter(r=>r.status==='pending').length} richieste in attesa` : 'Un solo dispositivo per lettore', Icon: BookOpenCheck }] : []),
             ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
             { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
             { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
@@ -454,13 +457,52 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       {view === 'lettori' && isOwner && (
         <section className="admin-card">
           <h3>Lettori autorizzati</h3>
-          <p className="admin-desc">Sezione solo per te: qui autorizzi i lettori. Ogni lettore entra con la sua email e resta collegato a un solo dispositivo. Con «Reset dispositivo» potrà accedere dal nuovo dispositivo, sempre uno solo. I collaboratori sono nel menù separato e possono usare più dispositivi.</p>
+          <p className="admin-desc">Chi si iscrive con Primo accesso compare qui sotto: tocca «Autorizza» e gli arriva un’email con il link per entrare, sul suo unico dispositivo. Con «Reset dispositivo» potrà accedere dal nuovo dispositivo, sempre uno solo.</p>
+          {lettoriError && <p className="error">{lettoriError}</p>}
+          {lettoriMsg && <p className="success">{lettoriMsg}</p>}
+          <h4>Richieste in attesa</h4>
+          {richieste.filter(r=>r.status==='pending').length===0 && <p className="admin-desc">Nessuna richiesta in attesa.</p>}
+          {richieste.filter(r=>r.status==='pending').map((q)=>(
+            <div key={q.email} className="card">
+              {q.nome && q.cognome ? <><strong className="person-name">{q.nome} {q.cognome}</strong><p className="person-email">{q.email}</p></> : <strong>{q.email}</strong>}
+              <div className="contact-actions">
+                <button disabled={lettoriBusy} onClick={async()=>{
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try { const b=await readerAccessAction('approve',q.email);
+                    setLettoriMsg(b.emailSent ? `Autorizzato: email con il link di accesso inviata a ${q.email}. Deve aprirla sul dispositivo che userà.` : `Autorizzato ${q.email}, ma l’email non è partita: può entrare con email e password.`);
+                  } catch(e){ setLettoriError(e instanceof Error?e.message:'Autorizzazione non riuscita: riprova.'); }
+                  finally{ setLettoriBusy(false); }
+                }}>Autorizza</button>
+                <button disabled={lettoriBusy} onClick={async()=>{
+                  if(!confirm(`Rifiutare la richiesta di ${q.email}? Non potrà entrare.`)) return;
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try{ await readerAccessAction('reject',q.email); setLettoriMsg(`Richiesta di ${q.email} rifiutata.`); }
+                  catch(e){ setLettoriError(e instanceof Error?e.message:'Rifiuto non riuscito: riprova.'); }
+                  finally{ setLettoriBusy(false); }
+                }}>Rifiuta</button>
+              </div>
+            </div>
+          ))}
+          {richieste.some(r=>r.status==='rejected') && <>
+            <h4>Richieste rifiutate</h4>
+            {richieste.filter(r=>r.status==='rejected').map((q)=>(
+              <div key={q.email} className="card">
+                {q.nome && q.cognome ? <><strong className="person-name">{q.nome} {q.cognome}</strong><p className="person-email">{q.email}</p></> : <strong>{q.email}</strong>}
+                <div className="contact-actions"><button disabled={lettoriBusy} onClick={async()=>{
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try{ const b=await readerAccessAction('approve',q.email);
+                    setLettoriMsg(b.emailSent?`Autorizzato: email con il link inviata a ${q.email}.`:`Autorizzato ${q.email}: può entrare con email e password.`);
+                  }catch(e){ setLettoriError(e instanceof Error?e.message:'Autorizzazione non riuscita.'); }
+                  finally{ setLettoriBusy(false); }
+                }}>Autorizza</button></div>
+              </div>
+            ))}
+          </>}
+          <h4>Lettori autorizzati</h4>
           <div className="form">
-            <label>Email del lettore
+            <label>Autorizza a mano (facoltativo)
               <input type="email" value={nuovaEmailLettore} onChange={(e) => setNuovaEmailLettore(e.target.value)}
                 placeholder="nome@esempio.it" /></label>
-            {lettoriError && <p className="error">{lettoriError}</p>}
-            {lettoriMsg && <p className="success">{lettoriMsg}</p>}
             <button className="primary" disabled={lettoriBusy} onClick={async () => {
               const em = nuovaEmailLettore.trim().toLowerCase();
               setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);

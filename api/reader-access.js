@@ -1,5 +1,5 @@
 import {
-  addReader, checkReaderAccess, listProfiles, listReaders, removeReader, requireUser,
+  addReader, approveReader, checkReaderAccess, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
   resetReaderDevice, saveOwnProfile,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
@@ -32,9 +32,13 @@ export default async function handler(req, res) {
     if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo il proprietario può gestire i lettori." });
 
     if (action === "list") {
-      return res.status(200).json({ ok: true, readers: await listReaders(), profiles: await listProfiles() });
+      return res.status(200).json({ ok: true, readers: await listReaders(), profiles: await listProfiles(), requests: await listRequests() });
     }
-    const result = action === "add"
+    const result = action === "approve"
+      ? await approveReader(req.body?.email, auth.token)
+      : action === "reject"
+        ? await rejectReader(req.body?.email)
+        : action === "add"
       ? await addReader(req.body?.email, auth.token)
       : action === "reset-device"
         ? await resetReaderDevice(req.body?.email)
@@ -48,7 +52,8 @@ export default async function handler(req, res) {
       await removePushForEmail(result.email).catch((e) => console.error("push cleanup:", e?.message || e));
     }
     return res.status(200).json({
-      ok: true, email: result.email, readers: await listReaders(), profiles: await listProfiles(),
+      ok: true, email: result.email, emailSent: result.emailSent,
+      readers: await listReaders(), profiles: await listProfiles(), requests: await listRequests(),
     });
   } catch (e) {
     console.error("reader-access:", e?.message || e);
