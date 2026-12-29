@@ -1,0 +1,38 @@
+import {
+  addReader, checkReaderAccess, listReaders, removeReader, requireUser, resetReaderDevice,
+} from "./_reader.js";
+
+// Accesso lettori: una sola email autorizzata dal proprietario e un
+// solo dispositivo per lettore. Proprietario e collaboratori entrano
+// con lo stesso account e possono usare più dispositivi.
+export default async function handler(req, res) {
+  res.setHeader("Cache-Control", "no-store");
+  if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
+  try {
+    const action = String(req.body?.action || "check");
+    if (action === "check") {
+      const access = await checkReaderAccess(req, req.body?.deviceId, req.body?.claimDevice === true);
+      if (access.error) {
+        return res.status(access.status).json({ ok: false, error: access.error, code: access.code, email: access.email });
+      }
+      return res.status(200).json({ ok: true, email: access.email, role: access.role });
+    }
+
+    const auth = await requireUser(req);
+    if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error, code: auth.code });
+    if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo il proprietario può gestire i lettori." });
+
+    if (action === "list") return res.status(200).json({ ok: true, readers: await listReaders() });
+    const result = action === "add"
+      ? await addReader(req.body?.email)
+      : action === "reset-device"
+        ? await resetReaderDevice(req.body?.email)
+        : action === "remove"
+          ? await removeReader(req.body?.email)
+          : { error: "Operazione non valida.", status: 400 };
+    if (result.error) return res.status(result.status).json({ ok: false, error: result.error });
+    return res.status(200).json({ ok: true, email: result.email, readers: await listReaders() });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: "Accesso non verificato: riprova tra poco." });
+  }
+}

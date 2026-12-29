@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2, RotateCcw } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
@@ -141,13 +141,19 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [recovery, setRecovery] = useState(() => window.location.hash.includes('type=recovery'));
   const [collaboratori, setCollaboratori] = useState<string[]>([]);
   const [nuovaEmail, setNuovaEmail] = useState('');
+  type Lettore = { email: string; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
+  const [lettori, setLettori] = useState<Lettore[]>([]);
+  const [nuovaEmailLettore, setNuovaEmailLettore] = useState('');
+  const [lettoriMsg, setLettoriMsg] = useState('');
+  const [lettoriError, setLettoriError] = useState('');
+  const [lettoriBusy, setLettoriBusy] = useState(false);
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
   const [addNome,setAddNome]=useState(''); const [addCognome,setAddCognome]=useState(''); const [addPeople,setAddPeople]=useState(1); const [addMsg,setAddMsg]=useState(''); const [addBusy,setAddBusy]=useState(false);
-  type AdminView = 'menu'|'password'|'sblocco'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli';
+  type AdminView = 'menu'|'password'|'sblocco'|'lettori'|'collaboratori'|'iscritti'|'social'|'contenuti'|'fogli';
   const [view, setViewState] = useState<AdminView>(() => {
     const v = currentParams().get('impostazioni');
-    const valid: AdminView[] = ['password','sblocco','collaboratori','iscritti','social','contenuti','fogli'];
+    const valid: AdminView[] = ['password','sblocco','lettori','collaboratori','iscritti','social','contenuti','fogli'];
     return v && valid.includes(v as AdminView) ? (v as AdminView) : 'menu';
   });
   // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
@@ -237,6 +243,27 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     setCollaboratori((data ?? []).map((r: { email: string }) => r.email));
   }, [isOwner]);
   useEffect(() => { void loadCollaboratori(); }, [loadCollaboratori]);
+
+  const readerAccessAction = useCallback(async (action: string, email?: string) => {
+    if (!supabase) throw new Error('Supabase non configurato');
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error('Accedi di nuovo come proprietario, poi riprova.');
+    const res = await fetch('/api/reader-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ action, email }),
+    });
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; readers?: Lettore[] };
+    if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
+    if (body.readers) setLettori(body.readers);
+    return body;
+  }, []);
+  const loadLettori = useCallback(async () => {
+    if (!isOwner) return;
+    try { await readerAccessAction('list'); }
+    catch { setLettoriError('Elenco lettori non caricato: riprova.'); }
+  }, [isOwner, readerAccessAction]);
+  useEffect(() => { void loadLettori(); }, [loadLettori]);
 
   if (!supabaseConfigured) {
     return (
@@ -337,6 +364,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {[
             { view: 'password' as const, label: 'Cambia password', sub: 'Password del tuo account', Icon: KeyRound },
             { view: 'sblocco' as const, label: 'Sblocco dispositivo', sub: 'Impronta, volto, PIN o segno', Icon: Fingerprint },
+            ...(isOwner ? [{ view: 'lettori' as const, label: 'Lettori autorizzati', sub: 'Un solo dispositivo per lettore', Icon: BookOpenCheck }] : []),
             ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
             { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
             { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
@@ -393,6 +421,61 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           }}>Disattiva su questo dispositivo</button>
         )}
       </section>}
+      {view === 'lettori' && isOwner && (
+        <section className="admin-card">
+          <h3>Lettori autorizzati</h3>
+          <p className="admin-desc">Sezione solo per te: qui autorizzi i lettori. Ogni lettore entra con la sua email e resta collegato a un solo dispositivo. Con «Reset dispositivo» potrà accedere dal nuovo dispositivo, sempre uno solo. I collaboratori sono nel menù separato e possono usare più dispositivi.</p>
+          <div className="form">
+            <label>Email del lettore
+              <input type="email" value={nuovaEmailLettore} onChange={(e) => setNuovaEmailLettore(e.target.value)}
+                placeholder="nome@esempio.it" /></label>
+            {lettoriError && <p className="error">{lettoriError}</p>}
+            {lettoriMsg && <p className="success">{lettoriMsg}</p>}
+            <button className="primary" disabled={lettoriBusy} onClick={async () => {
+              const em = nuovaEmailLettore.trim().toLowerCase();
+              setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+              try {
+                await readerAccessAction('add', em);
+                setNuovaEmailLettore('');
+                setLettoriMsg(`${em} è ora autorizzato come lettore.`);
+              } catch (e) {
+                setLettoriError(e instanceof Error ? e.message : 'Autorizzazione non riuscita: riprova.');
+              } finally { setLettoriBusy(false); }
+            }}>{lettoriBusy ? 'Attendi…' : 'Autorizza lettore'}</button>
+          </div>
+          {lettori.length === 0 && <p className="admin-desc">Nessun lettore autorizzato.</p>}
+          {lettori.map((lettore) => (
+            <div key={lettore.email} className="card">
+              <strong>{lettore.email}</strong>
+              <p className="admin-desc">{lettore.deviceRegistered
+                ? 'Dispositivo collegato: può entrare solo da quello.'
+                : 'Nessun dispositivo collegato: il primo accesso collegherà quel dispositivo.'}</p>
+              <div className="contact-actions">
+                <button disabled={lettoriBusy || !lettore.deviceRegistered} onClick={async () => {
+                  if (!confirm(`Reset dispositivo per ${lettore.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try {
+                    await readerAccessAction('reset-device', lettore.email);
+                    setLettoriMsg(`Dispositivo resettato per ${lettore.email}: ora può accedere dal nuovo dispositivo.`);
+                  } catch (e) {
+                    setLettoriError(e instanceof Error ? e.message : 'Reset non riuscito: riprova.');
+                  } finally { setLettoriBusy(false); }
+                }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
+                <button disabled={lettoriBusy} onClick={async () => {
+                  if (!confirm(`Rimuovere ${lettore.email} dai lettori autorizzati? Non potrà più entrare nell’app.`)) return;
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try {
+                    await readerAccessAction('remove', lettore.email);
+                    setLettoriMsg(`${lettore.email} rimosso dai lettori autorizzati.`);
+                  } catch (e) {
+                    setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
+                  } finally { setLettoriBusy(false); }
+                }}>Rimuovi</button>
+              </div>
+            </div>
+          ))}
+        </section>
+      )}
       {view === 'collaboratori' && isOwner && (
         <section className="admin-card">
           <h3>Collaboratori autorizzati</h3>

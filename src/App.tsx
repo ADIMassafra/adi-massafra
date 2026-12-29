@@ -10,6 +10,7 @@ import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import { platformAuthenticatorAvailable, storedPasskey, verifyPasskey } from './lib/passkey';
+import { getDeviceId } from './lib/device';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronRight, Fingerprint, LockKeyhole } from 'lucide-react';
@@ -70,6 +71,14 @@ export default function App() {
   const [error, setError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  // Accesso lettori: senza email autorizzata e dispositivo collegato
+  // non si caricano e non si mostrano i contenuti. Proprietario e
+  // collaboratori usano lo stesso account, anche su più dispositivi.
+  const [accessState, setAccessState] = useState<'checking'|'login'|'blocked'|'allowed'|'error'|'recovery'>(
+    () => window.location.hash.includes('type=recovery') ? 'recovery' : 'checking');
+  const [accessEmail, setAccessEmail] = useState('');
+  const [accessCode, setAccessCode] = useState('');
+  const accessCheckSeq = useRef(0);
   // Blocco collaboratori: a ogni apertura dell'app la modalità
   // collaboratore è chiusa. Si apre con impronta/volto/PIN/segno del
   // dispositivo (o password) entrando in Impostazioni o uscendo
@@ -94,7 +103,16 @@ export default function App() {
     }
   }, []);
 
-  useEffect(() => { void load(); void registerServiceWorker(); void ensureSubscribed(); }, [load]);
+  useEffect(() => { void registerServiceWorker(); }, []);
+  const contentsRequested = useRef(false);
+  useEffect(() => {
+    if (accessState !== 'allowed') return;
+    void ensureSubscribed();
+    if (!contentsRequested.current) {
+      contentsRequested.current = true;
+      void load();
+    }
+  }, [accessState, load]);
   // Posizione di scorrimento: salvata per pagina e ripristinata una
   // sola volta dopo il ricaricamento, quando i contenuti sono arrivati.
   const scrollRestored = useRef(false);
@@ -119,25 +137,92 @@ export default function App() {
     const t = setInterval(() => setTick((x) => x + 1), 60000);
     return () => clearInterval(t);
   }, []);
+  const verifyAccess = useCallback(async (quiet = false) => {
+    const sb = supabase;
+    if (!sb) { setAccessState('error'); return; }
+    const seq = ++accessCheckSeq.current;
+    const { data: { session } } = await sb.auth.getSession();
+    if (seq !== accessCheckSeq.current) return;
+    if (!session) {
+      setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false);
+      if (window.location.hash.includes('type=recovery')) setAccessState('recovery');
+      else setAccessState('login');
+      return;
+    }
+    try {
+      const res = await fetch('/api/reader-access', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ action: 'check', deviceId: getDeviceId(), claimDevice: !quiet }),
+      });
+      const body = await res.json().catch(() => ({})) as {
+        ok?: boolean; email?: string; role?: string; code?: string;
+      };
+      if (seq !== accessCheckSeq.current) return;
+      if (res.ok && body.ok) {
+        setAccessEmail(body.email || session.user.email || '');
+        setAdminEmail(body.email || session.user.email || null);
+        setIsAdmin(body.role === 'owner' || body.role === 'collaborator');
+        setAccessCode('');
+        setAccessState(window.location.hash.includes('type=recovery') ? 'recovery' : 'allowed');
+        return;
+      }
+      if (res.status === 401) {
+        setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false);
+        setAccessState('login');
+        return;
+      }
+      if (res.status === 403) {
+        setContents(emptyContents); contentsRequested.current = false;
+        setLoaded(false); setLoadedOk(false);
+        setIsAdmin(false); setAdminUnlocked(false);
+        setAccessEmail(body.email || session.user.email || '');
+        setAdminEmail(null);
+        setAccessCode(body.code || 'unauthorized');
+        setAccessState('blocked');
+        return;
+      }
+      if (!quiet) setAccessState('error');
+    } catch {
+      if (!quiet) setAccessState('error');
+    }
+  }, []);
+
   useEffect(() => {
     const sb = supabase;
-    if (!sb) return;
-    const check = async () => {
-      const { data } = await sb.auth.getUser();
-      if (!data.user?.email) { setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false); return; }
-      setAdminEmail(data.user.email);
-      const { data: rows } = await sb.from('admin_users').select('email').eq('email', data.user.email);
-      setIsAdmin(Boolean(rows?.length));
-    };
-    void check();
+    if (!sb) { setAccessState('error'); return; }
+    void verifyAccess();
     const { data: sub } = sb.auth.onAuthStateChange((event) => {
       // Accesso appena fatto con email e password: già verificato.
       if (event === 'SIGNED_IN') setAdminUnlocked(true);
-      if (event === 'SIGNED_OUT') setAdminUnlocked(false);
-      void check();
+      if (event === 'SIGNED_OUT') {
+        setAdminUnlocked(false); setIsAdmin(false); setAdminEmail(null);
+        setContents(emptyContents); contentsRequested.current = false;
+        setAccessState('login');
+        return;
+      }
+      if (event === 'PASSWORD_RECOVERY') { setAccessState('recovery'); return; }
+      if (event === 'TOKEN_REFRESHED' || event === 'USER_UPDATED') return;
+      void verifyAccess();
     });
     return () => sub.subscription.unsubscribe();
-  }, []);
+  }, [verifyAccess]);
+
+  // Se il proprietario rimuove un lettore o resetta il dispositivo,
+  // l'app aperta se ne accorge al ritorno in primo piano e comunque
+  // entro un minuto. Un errore di rete momentaneo non chiude l'app.
+  useEffect(() => {
+    if (accessState !== 'allowed') return;
+    const check = () => { if (document.visibilityState === 'visible') void verifyAccess(true); };
+    const t = setInterval(check, 60000);
+    document.addEventListener('visibilitychange', check);
+    window.addEventListener('focus', check);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', check);
+      window.removeEventListener('focus', check);
+    };
+  }, [accessState, verifyAccess]);
 
   useEffect(() => {
     let hiddenAt = 0;
@@ -177,7 +262,7 @@ export default function App() {
   // Badge Novità Programmi: in alto a destra, in linea con Menù/Indietro.
   const [headerBadge, setHeaderBadgeState] = useState<{ n: number; onClick: () => void } | null>(null);
   const setHeaderBadge = useCallback((b: { n: number; onClick: () => void } | null) => setHeaderBadgeState(b), []);
-  const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin:'Impostazioni' };
+  const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin: isAdmin ? 'Impostazioni' : 'Accesso responsabili' };
   const requestUnlock = (after: () => void) => {
     // Ogni ingresso in Impostazioni / uscita dall'anteprima richiede
     // lo sblocco: finché non riesce, si resta lettori.
@@ -196,6 +281,12 @@ export default function App() {
       cartella: null, pagina: null, modo: null, giorno: null, mese: null,
       impostazioni: null, contenuti: null });
   };
+
+  if (accessState !== 'allowed') {
+    return <ReaderAccessGate state={accessState} email={accessEmail} code={accessCode}
+      onRetry={() => { setAccessState('checking'); void verifyAccess(); }}
+      onAuthenticated={() => { setAccessState('checking'); void verifyAccess(); }} />;
+  }
 
   return (
     <div className="app">
@@ -240,7 +331,17 @@ export default function App() {
           </section>
         </main>
       )}
-      {view === 'admin' && (!isAdmin || adminUnlocked) && <Admin contents={contents} onSaved={() => void load()} />}
+      {view === 'admin' && !isAdmin && (
+        <main className="section admin">
+          <section className="admin-card lock-card">
+            <span className="lock-icon"><LockKeyhole size={28} aria-hidden /></span>
+            <h3>Accesso responsabili</h3>
+            <p className="admin-desc">Accesso riservato ai responsabili, previa autorizzazione.</p>
+            <button className="admin-secondary" onClick={() => goNow('home')}>Torna alla home</button>
+          </section>
+        </main>
+      )}
+      {view === 'admin' && isAdmin && adminUnlocked && <Admin contents={contents} onSaved={() => void load()} />}
 
       {lockOpen && adminEmail && (
         <CollaboratorLock email={adminEmail}
@@ -267,6 +368,114 @@ export default function App() {
   );
 }
 
+
+
+// Primo avvio lettore: schermata minimal approvata da Ezio. Nessun
+// contenuto viene caricato finché email e dispositivo non sono ok.
+function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthenticated }: {
+  state: 'checking'|'login'|'blocked'|'error'|'recovery';
+  email: string; code: string; onRetry: () => void; onAuthenticated: () => void;
+}) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [repeatPassword, setRepeatPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+
+  const shell = (children: React.ReactNode) => (
+    <main className="reader-gate">
+      <img className="reader-gate-logo" src="/logo.jpg" alt="Logo Adi Massafra" />
+      <h1>ADI Massafra</h1>
+      <p className="reader-gate-sub">Accesso riservato ai membri comunitari</p>
+      {children}
+    </main>
+  );
+
+  if (state === 'checking') return shell(<p className="reader-gate-msg">Attendi…</p>);
+  if (state === 'error') return shell(<>
+    <p className="reader-gate-msg">Accesso non verificato: controlla la connessione.</p>
+    <button className="reader-gate-primary" onClick={onRetry}>Riprova</button>
+  </>);
+  if (state === 'blocked') return shell(<>
+    <p className="reader-gate-msg">
+      {code === 'device'
+        ? 'Questo account è già collegato a un altro dispositivo. Per cambiare dispositivo chiedi il reset al responsabile.'
+        : 'Questa email non è ancora autorizzata. Chiedi l’autorizzazione al responsabile.'}
+    </p>
+    {blockedEmail && <p className="reader-gate-email">{blockedEmail}</p>}
+    <button className="reader-gate-link" disabled={busy} onClick={async () => {
+      setBusy(true);
+      await supabase?.auth.signOut();
+      setBusy(false);
+    }}>Usa un’altra email</button>
+  </>);
+  if (state === 'recovery') return shell(<div className="reader-gate-form">
+    <input type="password" autoComplete="new-password" placeholder="Nuova password"
+      value={newPassword} onChange={(e) => setNewPassword(e.target.value)} />
+    <input type="password" autoComplete="new-password" placeholder="Ripeti la nuova password"
+      value={repeatPassword} onChange={(e) => setRepeatPassword(e.target.value)} />
+    {msg && <p className="reader-gate-msg">{msg}</p>}
+    <button className="reader-gate-primary" disabled={busy} onClick={async () => {
+      if (!supabase) return;
+      if (newPassword.length < 6) { setMsg('La nuova password deve avere almeno 6 caratteri.'); return; }
+      if (newPassword !== repeatPassword) { setMsg('Le due password non coincidono.'); return; }
+      setBusy(true); setMsg('');
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      setBusy(false);
+      if (error) { setMsg('Cambio password non riuscito: riprova dal link ricevuto via email.'); return; }
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+      onAuthenticated();
+    }}>{busy ? 'Attendi…' : 'Imposta la nuova password'}</button>
+  </div>);
+
+  const cleanEmail = email.trim().toLowerCase();
+  const signIn = async () => {
+    if (!supabase || !cleanEmail || !password) { setMsg('Scrivi email e password.'); return; }
+    setBusy(true); setMsg('');
+    const { error } = await supabase.auth.signInWithPassword({ email: cleanEmail, password });
+    setBusy(false);
+    if (error) setMsg('Accesso non riuscito: controlla email e password.');
+    else onAuthenticated();
+  };
+  const signUp = async () => {
+    if (!supabase || !cleanEmail || password.length < 6) {
+      setMsg('Per il primo accesso scrivi la tua email e scegli una password di almeno 6 caratteri.');
+      return;
+    }
+    setBusy(true); setMsg('');
+    const { data, error } = await supabase.auth.signUp({ email: cleanEmail, password });
+    setBusy(false);
+    if (error) setMsg('Primo accesso non riuscito: forse hai già un account, prova ad accedere.');
+    else if (!data.session) setMsg('Controlla la tua email e conferma l’account, poi accedi.');
+    else onAuthenticated();
+  };
+  const forgot = async () => {
+    if (!supabase || !cleanEmail) { setMsg('Scrivi prima la tua email.'); return; }
+    setBusy(true); setMsg('');
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/`,
+    });
+    setBusy(false);
+    setMsg(error
+      ? (error.status === 429 ? 'Troppe richieste: aspetta qualche minuto e riprova.' : 'Invio non riuscito: riprova tra poco.')
+      : 'Ti abbiamo inviato un’email con il link per impostare una nuova password.');
+  };
+
+  return shell(<div className="reader-gate-form">
+    <input type="email" autoComplete="email" inputMode="email" placeholder="Email"
+      value={email} onChange={(e) => setEmail(e.target.value)} />
+    <input type="password" autoComplete="current-password" placeholder="Password"
+      value={password} onChange={(e) => setPassword(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter') void signIn(); }} />
+    {msg && <p className="reader-gate-msg">{msg}</p>}
+    <button className="reader-gate-primary" disabled={busy} onClick={() => void signIn()}>
+      {busy ? 'Attendi…' : 'Accedi'}
+    </button>
+    <button className="reader-gate-first" disabled={busy} onClick={() => void signUp()}>Primo accesso</button>
+    <button className="reader-gate-link" disabled={busy} onClick={() => void forgot()}>Password dimenticata?</button>
+  </div>);
+}
 
 // Schermata di sblocco collaboratore: impronta/volto/PIN/segno del
 // dispositivo se attivati su questo dispositivo, altrimenti (o in

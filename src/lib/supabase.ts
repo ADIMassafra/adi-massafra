@@ -1,4 +1,5 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { getDeviceId } from './device';
 
 // URL corretto fissato nel codice: su Vercel era stato scritto con una
 // "m" in meno e accesso/recupero password fallivano.
@@ -113,9 +114,16 @@ export async function registerParticipation(p: {
 }) {
   // Passa dal server: iscrizione su Supabase e nel foglio privato
   // condiviso con l'app Muse, quando Google Fogli è collegato.
+  const { data: { session } } = supabase
+    ? await supabase.auth.getSession()
+    : { data: { session: null } };
   const res = await fetch('/api/register', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(p),
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    },
+    body: JSON.stringify({ ...p, deviceId: getDeviceId() }),
   });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
   if (!res.ok || !body.ok) throw new Error(body.error || 'Iscrizione non riuscita: riprova tra poco.');

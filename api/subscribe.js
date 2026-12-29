@@ -1,5 +1,6 @@
 import { adminClient } from "./_push.js";
 import { sheetsProbe } from "./_sheets.js";
+import { checkReaderAccess } from "./_reader.js";
 
 export default async function handler(req, res) {
   if (req.method === "GET") {
@@ -31,7 +32,9 @@ export default async function handler(req, res) {
   }
   if (req.method !== "POST") return res.status(405).json({ error: "Metodo non consentito" });
   try {
-    const { subscription, userAgent } = req.body || {};
+    const { subscription, userAgent, deviceId } = req.body || {};
+    const access = await checkReaderAccess(req, deviceId);
+    if (access.error) return res.status(access.status).json({ error: "Accesso non autorizzato" });
     if (!subscription?.endpoint || !subscription?.keys?.p256dh || !subscription?.keys?.auth) {
       return res.status(400).json({ error: "Iscrizione non valida" });
     }

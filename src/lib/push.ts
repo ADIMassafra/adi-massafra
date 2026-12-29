@@ -1,4 +1,6 @@
 // Notifiche push: registrazione service worker e iscrizione del dispositivo.
+import { supabase } from "./supabase";
+import { getDeviceId } from "./device";
 const FALLBACK_VAPID_PUBLIC_KEY = "BLL31b7Qeythu3pb8U0rsMslDzpOE5bT6AYu9oMjw09HmHixqQtvPCDT2KuLLI2dT1MiVyHp_kijTshLlb1I9jo";
 export const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined) || FALLBACK_VAPID_PUBLIC_KEY;
 
@@ -48,10 +50,16 @@ export async function enableNotifications(): Promise<PushState> {
       applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) as BufferSource,
     });
   }
+  const { data: { session } } = supabase
+    ? await supabase.auth.getSession()
+    : { data: { session: null } };
   const res = await fetch("/api/subscribe", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ subscription: sub.toJSON(), userAgent: navigator.userAgent }),
+    headers: {
+      "Content-Type": "application/json",
+      ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    },
+    body: JSON.stringify({ subscription: sub.toJSON(), userAgent: navigator.userAgent, deviceId: getDeviceId() }),
   });
   if (!res.ok) throw new Error("Iscrizione notifiche non riuscita");
   localStorage.setItem("adi-notifiche", "attive");

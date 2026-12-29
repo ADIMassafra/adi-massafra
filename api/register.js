@@ -1,6 +1,7 @@
 import { randomUUID } from "crypto";
 import { sheetsWrite } from "./_sheets.js";
 import { insertRegistration } from "./_registrations.js";
+import { checkReaderAccess } from "./_reader.js";
 
 // Iscrizione lettore: va su Supabase (elenco nell'app esterna) e,
 // se collegato, anche nel foglio privato delle iscrizioni condiviso
@@ -8,6 +9,8 @@ import { insertRegistration } from "./_registrations.js";
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
   const p = req.body || {};
+  const access = await checkReaderAccess(req, p.deviceId);
+  if (access.error) return res.status(access.status).json({ ok: false, error: "Accedi come lettore autorizzato per iscriverti." });
   const nome = String(p.nome || "").trim();
   const cognome = String(p.cognome || "").trim();
   const partecipanti = Math.min(50, Math.max(1, Number(p.partecipanti) || 1));
