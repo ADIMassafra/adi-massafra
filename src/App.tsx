@@ -280,6 +280,9 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
   const [showPassword, setShowPassword] = useState(!hasPasskey);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
+  // Dispositivo già riconosciuto: lo sblocco parte subito, senza menu.
+  const [autoTrying, setAutoTrying] = useState(hasPasskey);
+  const autoTried = useRef(false);
   useEffect(() => { void platformAuthenticatorAvailable().then(setPlatformOk); }, []);
 
   const unlockWithDevice = async () => {
@@ -293,6 +296,24 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
       setShowPassword(true);
     } finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (!hasPasskey || autoTried.current) return;
+    autoTried.current = true;
+    void (async () => {
+      try {
+        if (await verifyPasskey(email)) { onSuccess(); return; }
+        setMsg('Sblocco non riuscito: riprova, oppure usa la password.');
+      } catch {
+        setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password.');
+      }
+      setShowPassword(true);
+      setAutoTrying(false);
+    })();
+    // Solo al primo montaggio, subito dopo il tocco su Impostazioni /
+    // Esci dall'anteprima, così il prompt del dispositivo è diretto.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const unlockWithPassword = async () => {
     if (!supabase || !password) return;
     setBusy(true); setMsg('');
@@ -301,6 +322,8 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
     if (error) { setMsg('Password non corretta: resti lettore.'); return; }
     onSuccess();
   };
+
+  if (autoTrying) return null;
 
   return (
     <div className="lock-overlay" role="dialog" aria-modal="true" aria-label="Sblocco collaboratore">
