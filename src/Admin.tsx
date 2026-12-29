@@ -405,7 +405,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             ? 'Attivo su questo dispositivo. Ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app chiede impronta, volto, PIN o segno di questo dispositivo; in alternativa puoi sempre usare la password. Chi non sblocca resta lettore.'
             : 'Non ancora attivo su questo dispositivo. Attivandolo, ogni volta che entri in Impostazioni o esci dall’anteprima lettori, l’app chiederà impronta, volto, PIN o segno di questo dispositivo; in alternativa potrai sempre usare la password. Chi non sblocca resta lettore.'}
         </p>
-        <p className="admin-desc">L’attivazione vale solo per questo dispositivo e per il tuo account: se hai telefono e tablet, attivalo su entrambi, uno alla volta. La chiave resta sul dispositivo, non viene inviata da nessuna parte.</p>
+        <p className="admin-desc">L’attivazione vale solo per questo dispositivo e per il tuo account: se hai telefono e tablet, attivalo su entrambi, uno alla volta. La chiave resta sul dispositivo, non viene inviata da nessuna parte. Durante l’attivazione il dispositivo chiede di confermare due volte con impronta/PIN: la prima crea lo sblocco, la seconda lo prova subito, così sei sicuro che su questo dispositivo funziona.</p>
         {!passkeySupported() && <p className="error">Questo dispositivo o browser non supporta lo sblocco con impronta/PIN: continuerai a entrare con la password.</p>}
         {passkeySupported() && !passkeyPlatformOk && !passkeyActive && <p className="admin-desc">Se questo dispositivo ha impronta, volto, PIN o segno, tocca il pulsante qui sotto per attivarlo anche qui: ogni dispositivo del collaboratore ha il suo sblocco.</p>}
         {passkeyError && <p className="error">{passkeyError}</p>}
@@ -425,7 +425,21 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             } finally { setPasskeyBusy(false); }
           }}>{passkeyBusy ? 'Attendi…' : 'Attiva su questo dispositivo'}</button>
         )}
-        {passkeyActive && (
+        {passkeyActive && (<>
+          <button className="admin-secondary" disabled={passkeyBusy} onClick={async () => {
+            if (!user) return;
+            setPasskeyBusy(true); setPasskeyMsg(''); setPasskeyError('');
+            try {
+              await enrollPasskey(user);
+              setPasskeyActive(true);
+              setPasskeyMsg('Sblocco riattivato su questo dispositivo.');
+            } catch (e) {
+              setPasskeyActive(Boolean(storedPasskey(user)));
+              setPasskeyError(e instanceof Error && e.message
+                ? e.message
+                : 'Riattivazione annullata o non riuscita: puoi riprovare, oppure continuare con la password.');
+            } finally { setPasskeyBusy(false); }
+          }}>{passkeyBusy ? 'Attendi…' : 'Riattiva su questo dispositivo'}</button>
           <button className="admin-exit" disabled={passkeyBusy} onClick={() => {
             if (!user) return;
             if (!confirm('Disattivare lo sblocco con impronta/PIN su questo dispositivo? Tornerai a entrare con la password.')) return;
@@ -433,7 +447,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             setPasskeyActive(false);
             setPasskeyMsg('Sblocco disattivato su questo dispositivo: si torna alla password.');
           }}>Disattiva su questo dispositivo</button>
-        )}
+        </>)}
       </section>}
       {view === 'lettori' && isOwner && (
         <section className="admin-card">

@@ -505,7 +505,7 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
       setMsg('Sblocco non riuscito: riprova, oppure usa la password.');
       setShowPassword(true);
     } catch {
-      setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password.');
+      setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password. Se il dispositivo dice che non c’è nessuna passkey, entra con la password e riattiva lo sblocco in Impostazioni → Sblocco dispositivo.');
       setShowPassword(true);
     } finally { setBusy(false); }
   };
@@ -517,7 +517,7 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
         if (await verifyPasskey(email)) { onSuccess(); return; }
         setMsg('Sblocco non riuscito: riprova, oppure usa la password.');
       } catch {
-        setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password.');
+        setMsg('Sblocco annullato o non riuscito: riprova, oppure usa la password. Se il dispositivo dice che non c’è nessuna passkey, entra con la password e riattiva lo sblocco in Impostazioni → Sblocco dispositivo.');
       }
       setShowPassword(true);
       setAutoTrying(false);

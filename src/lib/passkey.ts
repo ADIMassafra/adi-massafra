@@ -8,11 +8,19 @@
 // su questo dispositivo (il ritorno al comportamento precedente è totale).
 
 type StoredPasskey = {
+  // Versione 2 = registrazione creata E verificata su QUESTO dispositivo
+  // (vedi enrollPasskey). Le registrazioni precedenti non hanno versione:
+  // potevano riferirsi a una passkey sincronizzata creata su un altro
+  // dispositivo, quindi qui risultavano "attive" ma il dispositivo diceva
+  // "Nessuna passkey disponibile" e non lasciava nemmeno riattivare.
+  // Vengono scartate: si entra una volta con la password e si riattiva.
+  version: 2;
   credentialId: string; // base64url
   publicKey: string; // SPKI, base64url
   algorithm: number; // COSE: -7 ES256, -257 RS256
   email: string;
   createdAt: string;
+  verifiedAt: string; // prova di sblocco riuscita su questo dispositivo
 };
 
 const keyFor = (email: string) => `adi-passkey:${email.trim().toLowerCase()}`;
@@ -58,7 +66,16 @@ export function storedPasskey(email: string | null | undefined): StoredPasskey |
     const raw = localStorage.getItem(keyFor(email));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as StoredPasskey;
-    return parsed.credentialId && parsed.publicKey ? parsed : null;
+    if (parsed.version !== 2 || !parsed.verifiedAt
+      || !parsed.credentialId || !parsed.publicKey) {
+      // Registrazione vecchia o mai verificata su questo dispositivo:
+      // non è una prova che qui esista una passkey. La dimentichiamo,
+      // così l'app chiede la password e propone di attivare l'impronta
+      // su questo dispositivo invece di cercare una passkey assente.
+      try { localStorage.removeItem(keyFor(email)); } catch { /* ignore */ }
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -110,45 +127,56 @@ export async function enrollPasskey(email: string): Promise<void> {
     }) as Promise<PublicKeyCredential | null>;
   };
 
-  let credential: PublicKeyCredential | null;
-  try {
-    credential = await createOnThisDevice('discouraged');
-  } catch (e) {
-    const name = e instanceof DOMException ? e.name : '';
-    // Alcuni dispositivi rifiutano la chiave non residente o segnalano
-    // una credenziale già presente: si riprova una volta con chiave
-    // residente ma sempre con identificativo nuovo, così anche il
-    // secondo dispositivo ottiene la sua impronta/PIN. Se invece
-    // l'utente annulla (NotAllowedError) non si riprova.
-    if (name !== 'InvalidStateError' && name !== 'NotSupportedError' && name !== 'ConstraintError') {
-      throw new Error(name === 'NotAllowedError'
-        ? 'Attivazione annullata o non riuscita: riprova e conferma con impronta/PIN di questo dispositivo, oppure continua con la password.'
-        : 'Attivazione non riuscita su questo dispositivo: riprova, oppure continua con la password.');
-    }
+  // La registrazione viene salvata SOLO dopo una prova di sblocco
+  // riuscita su questo stesso dispositivo (seconda conferma con
+  // impronta/PIN subito dopo la creazione). Così "attivo" significa
+  // davvero che qui la passkey esiste e funziona: niente più
+  // registrazioni fantasma che poi danno "Nessuna passkey disponibile".
+  // Se la prima modalità crea una chiave che questo dispositivo non
+  // ritrova, si riprova con l'altra modalità, sempre con
+  // identificativo nuovo. Se l'utente annulla non si riprova.
+  const attempts: ResidentKeyRequirement[] = ['discouraged', 'preferred'];
+  for (let i = 0; i < attempts.length; i += 1) {
+    let credential: PublicKeyCredential | null;
     try {
-      credential = await createOnThisDevice('preferred');
-    } catch {
-      throw new Error('Attivazione non riuscita su questo dispositivo: riprova e conferma con impronta/PIN di questo dispositivo, oppure continua con la password.');
+      credential = await createOnThisDevice(attempts[i]);
+    } catch (e) {
+      const name = e instanceof DOMException ? e.name : '';
+      if (name === 'NotAllowedError') {
+        throw new Error('Attivazione annullata o non riuscita: riprova e conferma con impronta/PIN di questo dispositivo, oppure continua con la password.');
+      }
+      if (i < attempts.length - 1
+        && (name === 'InvalidStateError' || name === 'NotSupportedError' || name === 'ConstraintError')) {
+        continue;
+      }
+      throw new Error('Attivazione non riuscita su questo dispositivo: riprova, oppure continua con la password.');
     }
+    if (!credential) continue;
+    const response = credential.response as AuthenticatorAttestationResponse & {
+      getPublicKey?: () => ArrayBuffer | null;
+      getPublicKeyAlgorithm?: () => number;
+    };
+    const publicKey = response.getPublicKey?.();
+    const algorithm = response.getPublicKeyAlgorithm?.();
+    if (!publicKey || (algorithm !== -7 && algorithm !== -257)) continue;
+    const candidate: StoredPasskey = {
+      version: 2,
+      credentialId: toB64Url(credential.rawId),
+      publicKey: toB64Url(publicKey),
+      algorithm,
+      email: normalized,
+      createdAt: new Date().toISOString(),
+      verifiedAt: '',
+    };
+    let verified = false;
+    try { verified = await verifyStoredPasskey(candidate); } catch { verified = false; }
+    if (!verified) continue;
+    candidate.verifiedAt = new Date().toISOString();
+    localStorage.setItem(keyFor(normalized), JSON.stringify(candidate));
+    return;
   }
-  if (!credential) throw new Error('Attivazione non riuscita: riprova.');
-  const response = credential.response as AuthenticatorAttestationResponse & {
-    getPublicKey?: () => ArrayBuffer | null;
-    getPublicKeyAlgorithm?: () => number;
-  };
-  const publicKey = response.getPublicKey?.();
-  const algorithm = response.getPublicKeyAlgorithm?.();
-  if (!publicKey || (algorithm !== -7 && algorithm !== -257)) {
-    throw new Error('Attivazione non riuscita su questo dispositivo: puoi continuare con la password.');
-  }
-  const stored: StoredPasskey = {
-    credentialId: toB64Url(credential.rawId),
-    publicKey: toB64Url(publicKey),
-    algorithm,
-    email: normalized,
-    createdAt: new Date().toISOString(),
-  };
-  localStorage.setItem(keyFor(normalized), JSON.stringify(stored));
+  removePasskey(normalized);
+  throw new Error('Su questo dispositivo la passkey non è stata creata in modo utilizzabile: riprova, oppure continua con la password.');
 }
 
 // Firma ECDSA WebAuthn è ASN.1 DER; WebCrypto vuole r||s grezzi (32+32).
@@ -174,16 +202,23 @@ function derToRaw(der: Uint8Array): Uint8Array {
 
 export async function verifyPasskey(email: string): Promise<boolean> {
   const stored = storedPasskey(email);
-  if (!stored || !passkeySupported()) return false;
+  if (!stored) return false;
+  return verifyStoredPasskey(stored);
+}
+
+async function verifyStoredPasskey(stored: StoredPasskey): Promise<boolean> {
+  if (!passkeySupported()) return false;
   const challenge = randomChallenge();
   const credential = await navigator.credentials.get({
     publicKey: {
       challenge: challenge as BufferSource,
       rpId: window.location.hostname,
+      // Nessun vincolo "transports": con ['internal'] alcuni dispositivi
+      // non ritrovano la credenziale appena creata e rispondono
+      // "Nessuna passkey disponibile" anche se esiste.
       allowCredentials: [{
         type: 'public-key',
         id: fromB64Url(stored.credentialId) as BufferSource,
-        transports: ['internal'],
       }],
       userVerification: 'required',
       timeout: 60000,
