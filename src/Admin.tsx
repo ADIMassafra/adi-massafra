@@ -448,7 +448,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <div key={lettore.email} className="card">
               <strong>{lettore.email}</strong>
               <p className="admin-desc">{lettore.deviceRegistered
-                ? 'Dispositivo collegato: può entrare solo da quello.'
+                ? '1 dispositivo collegato'
                 : 'Nessun dispositivo collegato: il primo accesso collegherà quel dispositivo.'}</p>
               <div className="contact-actions">
                 <button disabled={lettoriBusy || !lettore.deviceRegistered} onClick={async () => {
