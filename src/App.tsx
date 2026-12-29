@@ -388,10 +388,29 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
   const list = selectedDate
     ? items.filter((p) => p.data === selectedDate)
     : [...inRange, ...straordinariFuoriPeriodo];
-  const grouped = new Map<string, Programme[]>();
-  for (const p of [...list].sort((a, b) => `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`))) {
-    const g = grouped.get(p.data) ?? []; g.push(p); grouped.set(p.data, g);
-  }
+  // Straordinari sempre in alto nell'elenco (decisione Ezio 2026-12-29),
+  // anche nel mese corrente / periodo già mostrato: prima loro in ordine
+  // cronologico, poi gli altri programmi in ordine cronologico, senza
+  // duplicati. Toccando un giorno specifico restano solo i programmi di
+  // quel giorno, con lo straordinario per primo.
+  const byDateTime = (a: Programme, b: Programme) =>
+    `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`);
+  const sortedList = [...list].sort(byDateTime);
+  const pinned = selectedDate ? [] : sortedList.filter((p) => p.straordinario);
+  const rest = selectedDate
+    ? [...sortedList].sort((a, b) => Number(b.straordinario) - Number(a.straordinario) || byDateTime(a, b))
+    : sortedList.filter((p) => !p.straordinario);
+  const groupByDate = (arr: Programme[]) => {
+    const map = new Map<string, Programme[]>();
+    for (const p of arr) {
+      const g = map.get(p.data) ?? []; g.push(p); map.set(p.data, g);
+    }
+    return map;
+  };
+  const groupedEntries = [
+    ...[...groupByDate(pinned).entries()].map(([date, dayItems]) => ({ key: `pinned-${date}`, date, dayItems })),
+    ...[...groupByDate(rest).entries()].map(([date, dayItems]) => ({ key: `rest-${date}`, date, dayItems })),
+  ];
   const sunday = (() => { const d = new Date(`${today}T12:00:00`); d.setDate(d.getDate() + ((7 - d.getDay()) % 7)); return d.toISOString().slice(0, 10); })();
   const monthEnd = (() => { const [yy, mm] = month.split('-').map(Number); return `${month}-${String(new Date(yy, mm, 0).getDate()).padStart(2, '0')}`; })();
   const capMonth = (() => { const t = new Date(`${month}-01T12:00:00`).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' }); return t.charAt(0).toUpperCase() + t.slice(1); })();
@@ -513,8 +532,8 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
         ? (month === today.slice(0, 7) ? `Mese corrente, da oggi al ${fmtDateShort(monthEnd)}` : `${capMonth}: tutti i programmi del mese selezionato`)
         : `${weekEnd > sunday ? 'Settimana corrente e prossima' : 'Settimana corrente'}, fino a ${cap(fmtDate(weekEnd))}`}{straordinariFuoriPeriodo.length > 0 ? ' · più i programmi straordinari, sempre in vista' : ''}</p>
       <div className="prog-groups" id="programme-list">
-        {[...grouped.entries()].map(([dateKey, dayItems]) => (
-        <section key={dateKey} className="prog-group" aria-label={fmtDate(dateKey)}>
+        {groupedEntries.map(({ key, date: dateKey, dayItems }) => (
+        <section key={key} className="prog-group" aria-label={fmtDate(dateKey)}>
           <h3 className="prog-date">{dateKey === today ? 'Oggi · ' : ''}{cap(fmtDate(dateKey))}</h3>
           <div className="cards">
         {dayItems.map((p) => (
