@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2, RotateCcw } from 'lucide-react';
+import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2, RotateCcw, Copy, Check } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
@@ -150,6 +150,30 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [lettoriMsg, setLettoriMsg] = useState('');
   const [lettoriError, setLettoriError] = useState('');
   const [lettoriBusy, setLettoriBusy] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState('');
+  const copyEmail = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      const area = document.createElement('textarea');
+      area.value = value;
+      area.style.position = 'fixed';
+      area.style.opacity = '0';
+      document.body.appendChild(area);
+      area.select();
+      document.execCommand('copy');
+      area.remove();
+    }
+    setCopiedEmail(value);
+    window.setTimeout(() => setCopiedEmail((current) => current === value ? '' : current), 2500);
+  };
+  const copyEmailButton = (value: string) => (
+    <button type="button" onClick={() => void copyEmail(value)}>
+      {copiedEmail === value
+        ? <><Check size={16} aria-hidden /> Email copiata</>
+        : <><Copy size={16} aria-hidden /> Copia email</>}
+    </button>
+  );
   const [collabMsg, setCollabMsg] = useState('');
   const [collabError, setCollabError] = useState('');
   const [addNome,setAddNome]=useState(''); const [addCognome,setAddCognome]=useState(''); const [addPeople,setAddPeople]=useState(1); const [addMsg,setAddMsg]=useState(''); const [addBusy,setAddBusy]=useState(false);
@@ -466,6 +490,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <div key={q.email} className="card">
               {q.nome && q.cognome ? <><strong className="person-name">{q.nome} {q.cognome}</strong><p className="person-email">{q.email}</p></> : <strong>{q.email}</strong>}
               <div className="contact-actions">
+                {copyEmailButton(q.email)}
                 <button disabled={lettoriBusy} onClick={async()=>{
                   setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
                   try { const b=await readerAccessAction('approve',q.email);
@@ -488,7 +513,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             {richieste.filter(r=>r.status==='rejected').map((q)=>(
               <div key={q.email} className="card">
                 {q.nome && q.cognome ? <><strong className="person-name">{q.nome} {q.cognome}</strong><p className="person-email">{q.email}</p></> : <strong>{q.email}</strong>}
-                <div className="contact-actions"><button disabled={lettoriBusy} onClick={async()=>{
+                <div className="contact-actions">{copyEmailButton(q.email)}<button disabled={lettoriBusy} onClick={async()=>{
                   setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
                   try{ const b=await readerAccessAction('approve',q.email);
                     setLettoriMsg(b.emailSent?`Autorizzato: email con il link inviata a ${q.email}.`:`Autorizzato ${q.email}: può entrare con email e password.`);
@@ -526,6 +551,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 ? '1 dispositivo collegato'
                 : 'Nessun dispositivo collegato: il primo accesso collegherà quel dispositivo.'}</p>
               <div className="contact-actions">
+                {copyEmailButton(lettore.email)}
                 <button disabled={lettoriBusy || !lettore.deviceRegistered} onClick={async () => {
                   if (!confirm(`Reset dispositivo per ${lettore.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;
                   setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
