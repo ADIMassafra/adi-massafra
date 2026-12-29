@@ -743,7 +743,8 @@ export function AdminActions({ sectionId, item, onEdit, onSaved,
   moveUpDisabled?: boolean; moveDownDisabled?: boolean;
 }) {
   return (
-    <div className="contact-actions admin-actions" onClick={(e) => e.stopPropagation()}>
+    <div className={`contact-actions admin-actions${onMoveUp || onMoveDown ? ' with-move' : ''}`}
+      onClick={(e) => e.stopPropagation()}>
       {onMoveUp && (
         <button className="move-btn" aria-label="Sposta su" title="Sposta su"
           disabled={moveUpDisabled} onClick={onMoveUp}><ChevronUp size={20} /></button>

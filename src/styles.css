@@ -550,6 +550,22 @@ button:disabled{opacity:.6}
 .admin-actions .move-btn{width:3rem;height:3rem;min-height:3rem;padding:0;border-radius:999px;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;color:var(--accent)}
 .admin-actions .move-btn:disabled{opacity:.35;color:var(--dim)}
 @media(max-width:380px){.admin-actions button{padding-left:.75rem;padding-right:.75rem}.admin-actions .move-btn{padding:0}}
+/* Elimina allineato a Modifica (Ezio, 2026-12-29): in Social/Contatti
+   frecce ↑ ↓, Modifica ed Elimina stanno su un solo rigo, senza che
+   Elimina vada a capo sotto. Frecce e pulsanti si stringono quel tanto
+   che basta; le altre sezioni (senza frecce) restano come prima. */
+.admin-actions.with-move{flex-wrap:nowrap;gap:.375rem}
+.admin-actions.with-move .move-btn{width:2.75rem;height:2.75rem;min-height:2.75rem}
+.admin-actions.with-move button:not(.move-btn){flex:1 1 0;min-width:0;padding:.625rem .5rem;font-size:.95rem;white-space:nowrap}
+@media(max-width:380px){
+  .admin-actions.with-move .move-btn{width:2.5rem;height:2.5rem;min-height:2.5rem;padding:0}
+  .admin-actions.with-move button:not(.move-btn){padding-left:.375rem;padding-right:.375rem;font-size:.875rem}
+}
+@media(max-width:340px){
+  .admin-actions.with-move{gap:.25rem}
+  .admin-actions.with-move .move-btn{width:2.375rem;height:2.375rem;min-height:2.375rem}
+  .admin-actions.with-move button:not(.move-btn){font-size:.8rem}
+}
 
 /* Blocco collaboratori con impronta/PIN (WebAuthn) */
 .lock-overlay{position:fixed;inset:0;z-index:60;background:rgba(20,14,4,.55);display:flex;align-items:center;justify-content:center;padding:1rem}
