@@ -373,11 +373,21 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
     return d.toISOString().slice(0, 10);
   }, [today]);
 
+  const inRange = mode === 'settimana'
+    ? items.filter((p) => p.data >= today && p.data <= weekEnd)
+    : items.filter((p) => p.data.startsWith(month) && p.data >= today);
+  // Programmi straordinari sempre in vista (decisione Ezio 2026-12-29):
+  // nelle viste settimana/mese si uniscono tutti gli straordinari da
+  // oggi (Europe/Rome) in poi, anche fuori dal periodo mostrato, senza
+  // duplicati (dedupe per codice). Quelli passati non compaiono: spariscono
+  // come gli altri dopo le 23:59 del loro giorno. Se l'utente ha toccato
+  // un giorno specifico del calendario, resta solo quel giorno.
+  const straordinariFuoriPeriodo = selectedDate ? [] : items.filter(
+    (p) => p.straordinario && p.data >= today && !inRange.some((q) => q.codice === p.codice),
+  );
   const list = selectedDate
     ? items.filter((p) => p.data === selectedDate)
-    : mode === 'settimana'
-      ? items.filter((p) => p.data >= today && p.data <= weekEnd)
-      : items.filter((p) => p.data.startsWith(month) && p.data >= today);
+    : [...inRange, ...straordinariFuoriPeriodo];
   const grouped = new Map<string, Programme[]>();
   for (const p of [...list].sort((a, b) => `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`))) {
     const g = grouped.get(p.data) ?? []; g.push(p); grouped.set(p.data, g);
@@ -501,7 +511,7 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
         ? `Giorno selezionato nel calendario: ${cap(fmtDate(selectedDate))}`
         : mode === 'mese'
         ? (month === today.slice(0, 7) ? `Mese corrente, da oggi al ${fmtDateShort(monthEnd)}` : `${capMonth}: tutti i programmi del mese selezionato`)
-        : `${weekEnd > sunday ? 'Settimana corrente e prossima' : 'Settimana corrente'}, fino a ${cap(fmtDate(weekEnd))}`}</p>
+        : `${weekEnd > sunday ? 'Settimana corrente e prossima' : 'Settimana corrente'}, fino a ${cap(fmtDate(weekEnd))}`}{straordinariFuoriPeriodo.length > 0 ? ' · più i programmi straordinari, sempre in vista' : ''}</p>
       <div className="prog-groups" id="programme-list">
         {[...grouped.entries()].map(([dateKey, dayItems]) => (
         <section key={dateKey} className="prog-group" aria-label={fmtDate(dateKey)}>
