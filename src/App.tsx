@@ -81,8 +81,10 @@ export default function App() {
   const accessCheckSeq = useRef(0);
   // Blocco collaboratori: a ogni apertura dell'app la modalità
   // collaboratore è chiusa. Si apre con impronta/volto/PIN/segno del
-  // dispositivo (o password) entrando in Impostazioni o uscendo
-  // dall'anteprima lettori; chi non sblocca resta lettore.
+  // dispositivo (o password) toccando «Accesso responsabili» in home
+  // o uscendo dall'anteprima lettori, restando sulla vista corrente;
+  // chi non sblocca resta lettore. Solo dopo lo sblocco il piccolo
+  // link in home diventa «Impostazioni» e apre le impostazioni.
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const pendingUnlock = useRef<(() => void) | null>(null);
@@ -272,15 +274,27 @@ export default function App() {
   const setHeaderBadge = useCallback((b: { n: number; onClick: () => void } | null) => setHeaderBadgeState(b), []);
   const sectionTitle: Record<string,string> = { programmi:'Programmi', comunicazioni:'Comunicazioni', ebook:'Ebook Classe Biblica', cantici:'Cantici', dirette:'Dirette', contatti:'Contatti', social:'Social', admin: isAdmin ? 'Impostazioni' : 'Accesso responsabili' };
   const requestUnlock = (after: () => void) => {
-    // Ogni ingresso in Impostazioni / uscita dall'anteprima richiede
-    // lo sblocco: finché non riesce, si resta lettori.
+    // Lo sblocco è richiesto da «Accesso responsabili» in home e
+    // dall'uscita dall'anteprima: finché non riesce, si resta lettori.
     setAdminUnlocked(false);
     pendingUnlock.current = after;
     setLockOpen(true);
   };
   const go = (v: View) => {
-    if (v === 'admin' && isAdmin) { requestUnlock(() => goNow('admin')); return; }
     goNow(v);
+  };
+  // Piccolo link sotto il menù in home. Da bloccato (o in anteprima)
+  // chiede lo sblocco e RESTA in home: il link diventa
+  // «Impostazioni». Da già sbloccato apre subito le impostazioni,
+  // senza un secondo sblocco. I lettori vedono come prima la scheda
+  // «Accesso riservato ai responsabili, previa autorizzazione.».
+  // Annullando lo sblocco si resta in home da lettori.
+  const onAdminAccess = () => {
+    if (!isAdmin) { goNow('admin'); return; }
+    if (adminUnlocked && !preview) { goNow('admin'); return; }
+    requestUnlock(() => {
+      if (preview) { updateNav({ anteprima: null }); setPreview(false); }
+    });
   };
   const goNow = (v: View) => {
     setHeaderBack(null); setHeaderBadgeState(null); setView(v); window.scrollTo(0, 0);
@@ -311,7 +325,7 @@ export default function App() {
       {!loaded && <p className="loading">Caricamento…</p>}
 
       {view === 'home' && (
-        <Home counts={counts} onGo={go} isAdmin={isAdmin && !preview} />
+        <Home counts={counts} onGo={go} adminUnlocked={showAdmin} onAdminAccess={onAdminAccess} />
       )}
       {view === 'programmi' && (
         <Programmi items={programmiVisibili} isNew={isNew} mark={mark} today={today} onHeader={setHeader} onHeaderBadge={setHeaderBadge} isAdmin={showAdmin} onSaved={() => void load()} />
@@ -610,8 +624,8 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
       setShowPassword(true);
       setAutoTrying(false);
     })();
-    // Solo al primo montaggio, subito dopo il tocco su Impostazioni /
-    // Esci dall'anteprima, così il prompt del dispositivo è diretto.
+    // Solo al primo montaggio, subito dopo il tocco su Accesso
+    // responsabili / Esci dall'anteprima, così il prompt è diretto.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -727,8 +741,9 @@ function NotifyBanner() {
   );
 }
 
-function Home({ counts, onGo, isAdmin }: {
-  counts: Record<string, number>; onGo: (v: View) => void; isAdmin: boolean;
+function Home({ counts, onGo, adminUnlocked, onAdminAccess }: {
+  counts: Record<string, number>; onGo: (v: View) => void;
+  adminUnlocked: boolean; onAdminAccess: () => void;
 }) {
   const { verse, date } = verseOfDay();
   const menu = [
@@ -779,7 +794,7 @@ function Home({ counts, onGo, isAdmin }: {
           </button>
         ))}
       </nav>
-      <button className="link-btn accesso" onClick={() => onGo('admin')}>Accesso responsabili</button>
+      <button className="link-btn accesso" onClick={onAdminAccess}>{adminUnlocked ? 'Impostazioni' : 'Accesso responsabili'}</button>
       <a className="footer" href="https://www.google.com/maps/search/?api=1&query=Via+Brindisi+7+74016+Massafra+TA" target="_blank" rel="noreferrer" aria-label="Apri in Google Maps: Via Brindisi 7, 74016 Massafra (TA)">
         <span className="footer-top">
           <img src="/adi-tutto-evangelo.png" alt="ADI — Tutto l'Evangelo" />
