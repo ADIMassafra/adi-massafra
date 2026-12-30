@@ -10,7 +10,9 @@ async function fetchTab(tab: string): Promise<Row[]> {
   // headers=1: without it gviz returns empty column labels and the header
   // row as data, so every section parsed as empty.
   const url = `https://docs.google.com/spreadsheets/d/${SHEET_ID}/gviz/tq?tqx=out:json&headers=1&sheet=${encodeURIComponent(tab)}`;
-  const res = await fetch(url);
+  // no-store: al pull-to-refresh la tonalità appena salvata da un
+  // altro musicista si vede subito, senza copie in cache.
+  const res = await fetch(url, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Foglio ${tab}: ${res.status}`);
   const text = await res.text();
   const json = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1));

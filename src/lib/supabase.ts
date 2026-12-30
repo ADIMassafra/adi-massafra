@@ -25,7 +25,7 @@ export async function fetchOverrides(): Promise<Override[]> {
     if (!error && data) add(data as Override[]);
   }
   try {
-    const res = await fetch('/api/overrides');
+    const res = await fetch('/api/overrides', { cache: 'no-store' });
     const body = await res.json().catch(() => ({})) as { overrides?: Override[] };
     if (res.ok && Array.isArray(body.overrides)) add(body.overrides);
   } catch { /* offline: restano gli override del foglio/tabella */ }
@@ -46,6 +46,56 @@ export async function saveOverride(sezione: string, codice: string, dati: Record
   });
   const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
   if (!res.ok || !body.ok) throw new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.');
+}
+
+/** «Salva tonalità per tutti» dai Cantici: passa solo la
+ *  trasposizione. Il proprietario salva sempre; i musicisti con la
+ *  prova firmata dal server (o la password musicisti, la prima
+ *  volta: il server restituisce la prova da conservare sul
+ *  dispositivo). Se manca la prova il server risponde con
+ *  code «musicisti-proof»: l'app chiede la password una volta. */
+export async function saveTrasposizione(codice: string, trasposizione: number,
+  cred: { musicistiProof?: string; musicistiPassword?: string } = {}): Promise<{ musicistiProof?: string }> {
+  if (!supabase) throw new Error('Supabase non configurato');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Accedi di nuovo, poi riprova.');
+  const res = await fetch('/api/save-content', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    body: JSON.stringify({
+      sezione: 'cantici', codice, dati: { trasposizione },
+      deviceId: getDeviceId(), ...cred,
+    }),
+  });
+  const body = await res.json().catch(() => ({})) as {
+    ok?: boolean; error?: string; code?: string; musicistiProof?: string;
+  };
+  if (!res.ok || !body.ok) {
+    const err = new Error(body.error || 'Salvataggio non riuscito: riprova tra poco.') as
+      Error & { code?: string };
+    err.code = body.code;
+    throw err;
+  }
+  return { musicistiProof: body.musicistiProof };
+}
+
+/** Allo sblocco della sezione Musicisti: scambia la password con la
+ *  prova firmata dal server, da conservare sul dispositivo. Se non
+ *  riesce (rete), lo sblocco resta valido e la prova verrà chiesta
+ *  al primo salvataggio della tonalità. */
+export async function requestMusicistiProof(password: string): Promise<string | null> {
+  if (!supabase) return null;
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) return null;
+    const res = await fetch('/api/save-content', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ action: 'musicisti-proof', musicistiPassword: password, deviceId: getDeviceId() }),
+    });
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; musicistiProof?: string };
+    return res.ok && body.ok && body.musicistiProof ? body.musicistiProof : null;
+  } catch { return null; }
 }
 
 /** Riordino Contatti/Social con le freccette, come nell'app Muse:

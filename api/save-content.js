@@ -1,5 +1,10 @@
 import { adminClient } from "./_push.js";
 import { requireAdmin } from "./_auth.js";
+import { checkReaderAccess } from "./_reader.js";
+import {
+  isTranspositionOnly, issueMusicistiProof, musicistiSaveDecision,
+  verifyMusicistiPassword,
+} from "./_musicisti.js";
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { recordCancellation } from "./_registrations.js";
 import { notifySaved } from "./_check.js";
@@ -44,6 +49,57 @@ export async function storeOverride(sb, row) {
 
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
+  // Tonalità cantici («Salva tonalità per tutti»): proprietario
+  // sempre; musicisti (lettori autorizzati o collaboratori che hanno
+  // sbloccato la sezione Musicisti con la password) con la prova
+  // firmata dal server, vedi _musicisti.js. Da qui passa solo la
+  // trasposizione: gli altri campi del cantico restano intatti
+  // (merge nel foglio) e nessun badge Novità/notifica parte per il
+  // solo cambio di tonalità (nel foglio «Aggiornato il» non cambia;
+  // i Cantici non generano push). Al salvataggio la prova viene
+  // rinnovata e restituita al dispositivo.
+  if (req.body?.action === "musicisti-proof" || isTranspositionOnly(req.body)) {
+    let auth = await checkReaderAccess(req, req.body?.deviceId);
+    if (auth.error && !req.body?.deviceId) {
+      // Vecchia versione dell'app del proprietario, senza deviceId.
+      const admin = await requireAdmin(req);
+      if (!admin.error && admin.isOwner) auth = { ...admin, role: "owner" };
+    }
+    if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error, code: auth.code });
+    if (req.body?.action === "musicisti-proof") {
+      if (!verifyMusicistiPassword(req.body?.musicistiPassword)) {
+        return res.status(403).json({ ok: false, error: "Password musicisti errata. Riprova.", code: "musicisti-password" });
+      }
+      return res.status(200).json({ ok: true, musicistiProof: issueMusicistiProof(auth.email) });
+    }
+    const decision = musicistiSaveDecision(auth, req.body);
+    if (!decision.allowed) {
+      return res.status(decision.status).json({ ok: false, error: decision.error, code: decision.code });
+    }
+    const row = {
+      sezione: "cantici", codice: req.body.codice,
+      dati: { trasposizione: req.body.dati.trasposizione }, eliminato: false,
+      aggiornato_il: new Date().toISOString(),
+    };
+    const sb = adminClient();
+    const musicistiProof = issueMusicistiProof(auth.email);
+    if (sheetsConfigured()) {
+      // Senza «aggiornato»: la riga nel foglio cambia solo nella
+      // trasposizione, nessun badge Novità per gli altri.
+      const sheet = await sheetsWrite({
+        action: "content", sezione: row.sezione, codice: row.codice,
+        dati: row.dati, eliminato: false,
+      });
+      if (sheet.ok) {
+        await clearOverride(sb, row.sezione, row.codice);
+        return res.status(200).json({ ok: true, sheet: true, musicistiProof });
+      }
+      await storeOverride(sb, row);
+      return res.status(200).json({ ok: true, sheet: false, warning: sheet.error, musicistiProof });
+    }
+    await storeOverride(sb, row);
+    return res.status(200).json({ ok: true, sheet: false, musicistiProof });
+  }
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
   let { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
@@ -83,13 +139,11 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, sheet: false });
   }
   if (!sezione || !codice) return res.status(400).json({ ok: false, error: "dati mancanti" });
-  // Tonalità cantici: la salva per tutti solo il proprietario.
-  // I musicisti trasposero in modo temporaneo con −/+ e i
-  // collaboratori non devono cambiarla: un salvataggio di sola
-  // trasposizione da collaboratore viene rifiutato; se un
+  // Tonalità cantici: il salvataggio di sola trasposizione è
+  // gestito sopra (proprietario o musicisti con prova). Qui, se un
   // collaboratore modifica un cantico (accordi, testo…) il campo
   // trasposizione viene tolto dai dati, così la tonalità salvata
-  // dal proprietario resta intatta e il resto si salva come prima.
+  // per tutti resta intatta e il resto si salva come prima.
   if (sezione === "cantici" && dati && typeof dati === "object"
       && Object.prototype.hasOwnProperty.call(dati, "trasposizione")) {
     if (!auth.isOwner) {

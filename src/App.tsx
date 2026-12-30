@@ -7,7 +7,7 @@ import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emp
 import { loadContents } from './lib/sheets';
 import { verseOfDay } from './lib/verses';
 import { currentParams, updateNav } from './lib/nav';
-import { registerParticipation, saveOverride, supabase, uploadDiretteCover } from './lib/supabase';
+import { registerParticipation, requestMusicistiProof, saveOverride, saveTrasposizione, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import { storedPasskey, verifyPasskey } from './lib/passkey';
 import { getDeviceId } from './lib/device';
@@ -1272,13 +1272,24 @@ const MUSICISTI_PASSWORD_HASH = '80c449a38c222d3f9303bfb98f77782ed07b471dad368a9
 function musicistiRemembered(): boolean {
   try { return localStorage.getItem('adi-musicisti-sbloccato') === '1'; } catch { return false; }
 }
+// Prova firmata dal server per «Salva tonalità per tutti»: si ottiene
+// scrivendo la password musicisti (allo sblocco o, sui dispositivi
+// già sbloccati prima di questa funzione, al primo salvataggio) e
+// resta su questo dispositivo. La password non viene mai conservata.
+function musicistiProofStored(): string {
+  try { return localStorage.getItem('adi-musicisti-prova') || ''; } catch { return ''; }
+}
+function storeMusicistiProof(proof?: string | null) {
+  if (!proof) return;
+  try { localStorage.setItem('adi-musicisti-prova', proof); } catch { /* storage unavailable */ }
+}
 
 async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
+function MusicistiGate({ onUnlock }: { onUnlock: (password: string) => void }) {
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
@@ -1288,7 +1299,7 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
     try {
       if ((await sha256Hex(password)) === MUSICISTI_PASSWORD_HASH) {
         try { localStorage.setItem('adi-musicisti-sbloccato', '1'); } catch { /* storage unavailable */ }
-        onUnlock();
+        onUnlock(password);
       } else {
         setMsg('Password errata. Riprova.');
       }
@@ -1318,9 +1329,11 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
 function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onRequestUnlock, onSaved, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Hymn[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
-  // «Salva tonalità per tutti»: solo proprietario. Il pulsante si
-  // vede anche a modalità responsabile bloccata (a ogni apertura
-  // lo è): toccandolo parte lo sblocco e poi il salvataggio.
+  // «Salva tonalità per tutti»: proprietario e musicisti che hanno
+  // sbloccato la sezione con la password. Per il proprietario il
+  // pulsante si vede anche a modalità responsabile bloccata (a ogni
+  // apertura lo è): toccandolo parte lo sblocco e poi il salvataggio.
+  // I lettori senza password musicisti non lo vedono.
   isOwner: boolean; ownerUnlocked: boolean;
   onRequestUnlock: (after: () => void) => void;
 }) {
@@ -1340,7 +1353,25 @@ function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onReques
   const [keySaving, setKeySaving] = useState(false);
   const [keyMsg, setKeyMsg] = useState('');
   const [keyError, setKeyError] = useState('');
-  const changeSemis = (n: number) => { setSemis(n); setKeyMsg(''); setKeyError(''); };
+  // Dispositivo già sbloccato prima della prova firmata: al primo
+  // salvataggio il server la chiede e compare la password da
+  // riscrivere una sola volta, poi resta la prova sul dispositivo.
+  const [keyPasswordNeeded, setKeyPasswordNeeded] = useState(false);
+  const [keyPassword, setKeyPassword] = useState('');
+  // Tonalità appena salvata: il −/+ locale si azzera solo quando i
+  // contenuti ricaricati mostrano già il nuovo valore, così la
+  // pagina non torna indietro alla vecchia tonalità nel frattempo.
+  const savedKeyRef = useRef<{ codice: string; trasposizione: number } | null>(null);
+  useEffect(() => {
+    const saved = savedKeyRef.current;
+    if (!saved) return;
+    const hymn = items.find((h) => h.codice === saved.codice);
+    if (hymn && hymn.trasposizione === saved.trasposizione) {
+      savedKeyRef.current = null;
+      setSemis(0);
+    }
+  }, [items]);
+  const changeSemis = (n: number) => { savedKeyRef.current = null; setSemis(n); setKeyMsg(''); setKeyError(''); };
   const [musicistiUnlocked, setMusicistiUnlocked] = useState(musicistiRemembered);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const canSeeMusicisti = isAdmin || musicistiUnlocked;
@@ -1356,6 +1387,39 @@ function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onReques
     onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const key = open.tonalita ? transposeChord(open.tonalita, open.trasposizione + semis) : '';
+    const saveKey = () => {
+      const codice = open.codice;
+      const trasposizione = open.trasposizione + semis;
+      const doSave = async (musicistiPassword?: string) => {
+        setKeySaving(true); setKeyMsg(''); setKeyError('');
+        try {
+          const proof = musicistiProofStored();
+          const out = await saveTrasposizione(codice, trasposizione,
+            musicistiPassword ? { musicistiPassword }
+              : proof ? { musicistiProof: proof } : {});
+          storeMusicistiProof(out.musicistiProof);
+          setKeyPasswordNeeded(false); setKeyPassword('');
+          savedKeyRef.current = { codice, trasposizione };
+          setKeyMsg('Tonalità salvata'); onSaved();
+        } catch (e) {
+          const code = (e as { code?: string })?.code;
+          if (code === 'musicisti-proof' || code === 'musicisti-password') {
+            setKeyPasswordNeeded(true);
+          }
+          setKeyError(e instanceof Error ? e.message : 'Salvataggio non riuscito: riprova.');
+        } finally { setKeySaving(false); }
+      };
+      if (isOwner && !ownerUnlocked) {
+        // Proprietario bloccato (come a ogni apertura): prima lo
+        // sblocco con impronta/PIN/password, poi salva da solo.
+        // Annullando lo sblocco la tonalità scelta resta.
+        onRequestUnlock(() => { void doSave(); });
+      } else if (keyPasswordNeeded) {
+        void doSave(keyPassword);
+      } else {
+        void doSave();
+      }
+    };
     return (
       <main className="section">
         <h2>{open.numero}. {open.titolo}</h2>
@@ -1368,7 +1432,10 @@ function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onReques
         {mode === 'testo' ? (
           <pre className="hymn-text">{open.testo}</pre>
         ) : !canSeeMusicisti ? (
-          <MusicistiGate onUnlock={() => setMusicistiUnlocked(true)} />
+          <MusicistiGate onUnlock={(password) => {
+            setMusicistiUnlocked(true);
+            void requestMusicistiProof(password).then(storeMusicistiProof);
+          }} />
         ) : open.accordi ? (
           <>
             {key && <p className="key">Tonalità: <strong>{key}</strong></p>}
@@ -1376,25 +1443,18 @@ function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onReques
               <button onClick={() => changeSemis(semis - 1)}>−</button>
               <button onClick={() => changeSemis(semis + 1)}>+</button>
             </div>
-            {isOwner && (
-              <button className="primary add-btn save-key-btn" disabled={semis === 0 || keySaving} onClick={() => {
-                const codice = open.codice;
-                const trasposizione = open.trasposizione + semis;
-                const doSave = async () => {
-                  setKeySaving(true); setKeyMsg(''); setKeyError('');
-                  try {
-                    await saveOverride('cantici', codice, { trasposizione });
-                    setSemis(0); setKeyMsg('Tonalità salvata'); onSaved();
-                  } catch (e) {
-                    setKeyError(e instanceof Error ? e.message : 'Salvataggio non riuscito: riprova.');
-                  } finally { setKeySaving(false); }
-                };
-                // Bloccato (come a ogni apertura): prima lo sblocco
-                // con impronta/PIN/password, poi salva da solo.
-                // Annullando lo sblocco la tonalità scelta resta.
-                if (ownerUnlocked) void doSave();
-                else onRequestUnlock(() => { void doSave(); });
-              }}>{keySaving ? 'Salvataggio…' : 'Salva tonalità per tutti'}</button>
+            {(isOwner || musicistiUnlocked) && (
+              <button className="primary add-btn save-key-btn" disabled={semis === 0 || keySaving} onClick={saveKey}>
+                {keySaving ? 'Salvataggio…' : 'Salva tonalità per tutti'}
+              </button>
+            )}
+            {(isOwner || musicistiUnlocked) && keyPasswordNeeded && (
+              <form className="form" onSubmit={(e) => { e.preventDefault(); saveKey(); }}>
+                <label>Password musicisti
+                  <input type="password" autoComplete="current-password" value={keyPassword}
+                    onChange={(e) => setKeyPassword(e.target.value)} />
+                </label>
+              </form>
             )}
             {keyMsg && <p className="success" role="status">{keyMsg}</p>}
             {keyError && <p className="error" role="alert">{keyError}</p>}
