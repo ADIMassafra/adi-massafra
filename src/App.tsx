@@ -773,9 +773,9 @@ function Home({ counts, onGo, adminUnlocked, onAdminAccess, todayProgrammes, onO
 }) {
   const { verse, date } = verseOfDay();
   // Card «Oggi» (anteprima approvata da Ezio, 2026-12-30): solo se oggi
-  // c'è almeno un programma, sopra Programmi; insieme occupano la
-  // stessa altezza di Comunicazioni accanto (Oggi sottile, circa 35%,
-  // Programmi più grande, circa 65%). Con più programmi le freccette
+  // c'è almeno un programma, sopra Programmi; Oggi e Programmi hanno la
+  // stessa identica altezza (50/50) e insieme occupano la stessa
+  // altezza di Comunicazioni accanto. Con più programmi le freccette
   // semplici < > ai lati scorrono in ordine cronologico, a giro; al
   // centro si apre il programma mostrato. Senza programmi oggi la home
   // resta esattamente quella normale, Programmi a tutta altezza.

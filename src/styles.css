@@ -629,13 +629,14 @@ button:disabled{opacity:.6}
 .prog-group .card{scroll-margin-top:4.5rem}
 
 /* Card «Oggi» in home (anteprima approvata da Ezio, 2026-12-30): solo
-   con almeno un programma oggi. Oggi sottile sopra (circa 35%),
-   Programmi più grande sotto (circa 65%); insieme stessa altezza di
-   Comunicazioni accanto (la riga della griglia si allunga per entrambe
-   le colonne). Senza programmi oggi niente stack: home normale. */
+   con almeno un programma oggi. Oggi sopra e Programmi sotto, stessa
+   identica altezza (50/50, flex:1 1 0 per entrambe); insieme, gap
+   incluso, stessa altezza di Comunicazioni accanto (la riga della
+   griglia si allunga per entrambe le colonne). Senza programmi oggi
+   niente stack: home normale. */
 .menu-today-stack{display:flex;flex-direction:column;gap:.75rem;min-width:0;min-height:0}
 @media(min-width:640px){.menu-today-stack{gap:.875rem}}
-.today-card{flex:35 1 0;min-height:0;min-width:0;display:flex;align-items:stretch;
+.today-card{flex:1 1 0;min-height:0;min-width:0;display:flex;align-items:stretch;
   border:1.5px solid var(--accent);border-radius:var(--radius);
   background:var(--straordinario-bg);color:var(--text);overflow:hidden}
 .today-card.straordinario{background:var(--straordinario-card-bg);
@@ -659,8 +660,8 @@ button:disabled{opacity:.6}
 .today-dot{width:6px;height:6px;border-radius:999px;border:1px solid currentColor;opacity:.55;flex:0 0 auto}
 .today-dot.active{background:currentColor;opacity:1}
 .today-count{font-size:.65rem;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
-/* Programmi sotto la card Oggi: più grande di Oggi, icona a sinistra */
-.menu-btn.programmi-compact{flex:65 1 0;min-height:0;flex-direction:row;justify-content:center;
+/* Programmi sotto la card Oggi: stessa altezza di Oggi (50/50), icona a sinistra */
+.menu-btn.programmi-compact{flex:1 1 0;min-height:0;flex-direction:row;justify-content:center;
   gap:.625rem;padding:.5rem .625rem}
 .menu-icon.compact{height:2.5rem;width:2.5rem}
 .menu-icon.compact svg{width:1.35rem;height:1.35rem}
