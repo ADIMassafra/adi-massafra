@@ -254,7 +254,7 @@ export default function App() {
   // Programmi di oggi (Europe/Rome, fissi mer/ven/dom inclusi: sono già
   // in contents.programmi), in ordine cronologico, visibili tutto il
   // giorno fino alle 23:59 come nell'elenco Programmi. Servono alla
-  // card «Oggi» in home, mostrata solo se ce n'è almeno uno.
+  // barra «Oggi» in home, mostrata solo se ce n'è almeno uno.
   const programmiOggi = programmiVisibili
     .filter((p) => p.data === today)
     .sort((a, b) => `${a.ora}T${a.attivita}`.localeCompare(`${b.ora}T${b.attivita}`));
@@ -315,7 +315,7 @@ export default function App() {
       cartella: null, pagina: null, modo: null, giorno: null, mese: null,
       impostazioni: null, contenuti: null });
   };
-  // Tocco al centro della card «Oggi» in home: apre il dettaglio del
+  // Tocco al centro della barra «Oggi» in home: apre il dettaglio del
   // programma mostrato (come toccando la sua scheda in Programmi) e
   // gli toglie il badge Novità. Il dettaglio vive nell'URL, così al
   // pull-to-refresh si resta lì; «Indietro» torna all'elenco.
@@ -871,13 +871,14 @@ function Home({ counts, onGo, adminUnlocked, onAdminAccess, todayProgrammes, onO
   todayProgrammes: Programme[]; onOpenToday: (p: Programme) => void;
 }) {
   const { verse, date } = verseOfDay();
-  // Card «Oggi» (anteprima approvata da Ezio, 2026-12-30): solo se oggi
-  // c'è almeno un programma, sopra Programmi; Oggi e Programmi hanno la
-  // stessa identica altezza (50/50) e insieme occupano la stessa
-  // altezza di Comunicazioni accanto. Con più programmi le freccette
+  // Barra «Oggi» (anteprima approvata da Ezio, 2026-12-31): solo se
+  // oggi c'è almeno un programma, come pulsante sottile ed elegante a
+  // tutta larghezza tra il versetto e la riga Programmi/Comunicazioni,
+  // sopra entrambe le colonne del menù. Programmi torna grande come
+  // Comunicazioni, stessa altezza. Con più programmi le freccette
   // semplici < > ai lati scorrono in ordine cronologico, a giro; al
-  // centro si apre il programma mostrato. Senza programmi oggi la home
-  // resta esattamente quella normale, Programmi a tutta altezza.
+  // centro si apre il programma mostrato. Senza programmi oggi niente
+  // barra: la home resta esattamente quella normale.
   const [todayCodice, setTodayCodice] = useState<string | null>(null);
   const todayIndex = Math.max(0, todayProgrammes.findIndex((p) => p.codice === todayCodice));
   const todayProgramme = todayProgrammes[todayIndex] ?? null;
@@ -917,56 +918,50 @@ function Home({ counts, onGo, adminUnlocked, onAdminAccess, todayProgrammes, onO
       </section>
       <NotifyBanner />
       <nav className="menu" aria-label="Sezioni dell'app">
-        {todayProgramme ? (
-          <div className="menu-today-stack">
-            <div className={`today-card${todayProgramme.straordinario ? ' straordinario' : ''}`}>
-              {todayProgrammes.length > 1 && (
-                <button type="button" className="today-arrow" aria-label="Programma precedente"
-                  onClick={() => stepToday(-1)}><ChevronLeft size={22} aria-hidden /></button>
-              )}
-              <button type="button" className="today-centre"
-                aria-label={`Oggi, ${todayProgramme.ora}: ${todayProgramme.attivita}`}
-                onClick={() => onOpenToday(todayProgramme)}>
-                <span className="today-top">
-                  <span className="today-when">OGGI{todayProgramme.ora ? ` · ${todayProgramme.ora}` : ''}</span>
-                  {todayProgrammes.length > 1 && (
-                    <span className="today-dots" aria-hidden="true">
-                      {todayProgrammes.map((p, i) => (
-                        <span key={p.codice} className={`today-dot${i === todayIndex ? ' active' : ''}`} />
-                      ))}
-                      <span className="today-count">{todayIndex + 1} di {todayProgrammes.length}</span>
-                    </span>
-                  )}
-                </span>
-                <span className="today-name">
-                  {todayProgramme.icone.length > 0 && (
-                    <span className="today-icon" aria-hidden="true">{iconEmoji(todayProgramme.icone[0])}</span>
-                  )}
-                  <span className="today-activity">{todayProgramme.attivita}</span>
-                </span>
-              </button>
-              {todayProgrammes.length > 1 && (
-                <button type="button" className="today-arrow" aria-label="Programma successivo"
-                  onClick={() => stepToday(1)}><ChevronRight size={22} aria-hidden /></button>
-              )}
-            </div>
-            <button className="menu-btn programmi-compact" onClick={() => onGo('programmi')}>
-              <Badge n={counts.programmi} />
-              <span className="menu-icon compact"><CalendarDays aria-hidden /></span>
-              <span className="programmi-compact-text">
-                <span className="menu-label compact">Programmi</span>
-                <span className="menu-sub compact">Appuntamenti e culti</span>
+        {todayProgramme && (
+          <div className={`today-card${todayProgramme.straordinario ? ' straordinario' : ''}`}>
+            {todayProgrammes.length > 1 && (
+              <button type="button" className="today-arrow" aria-label="Programma precedente"
+                onClick={() => stepToday(-1)}><ChevronLeft size={24} aria-hidden /></button>
+            )}
+            <button type="button" className="today-centre"
+              aria-label={`Oggi, ${todayProgramme.ora}: ${todayProgramme.attivita}`}
+              onClick={() => onOpenToday(todayProgramme)}>
+              <span className="today-line">
+                <span className="today-when">OGGI</span>
+                {todayProgramme.ora && (
+                  <>
+                    <span className="today-sep" aria-hidden="true">·</span>
+                    <span className="today-time">{todayProgramme.ora}</span>
+                    <span className="today-sep" aria-hidden="true">—</span>
+                  </>
+                )}
+                {todayProgramme.icone.length > 0 && (
+                  <span className="today-icon" aria-hidden="true">{iconEmoji(todayProgramme.icone[0])}</span>
+                )}
+                <span className="today-activity">{todayProgramme.attivita}</span>
               </span>
+              {todayProgrammes.length > 1 && (
+                <span className="today-dots" aria-hidden="true">
+                  {todayProgrammes.map((p, i) => (
+                    <span key={p.codice} className={`today-dot${i === todayIndex ? ' active' : ''}`} />
+                  ))}
+                  <span className="today-count">{todayIndex + 1} di {todayProgrammes.length}</span>
+                </span>
+              )}
             </button>
+            {todayProgrammes.length > 1 && (
+              <button type="button" className="today-arrow" aria-label="Programma successivo"
+                onClick={() => stepToday(1)}><ChevronRight size={24} aria-hidden /></button>
+            )}
           </div>
-        ) : (
-          <button className="menu-btn" onClick={() => onGo('programmi')}>
-            <Badge n={counts.programmi} />
-            <span className="menu-icon"><CalendarDays aria-hidden /></span>
-            <span className="menu-label">Programmi</span>
-            <span className="menu-sub">Appuntamenti e culti</span>
-          </button>
         )}
+        <button className="menu-btn" onClick={() => onGo('programmi')}>
+          <Badge n={counts.programmi} />
+          <span className="menu-icon"><CalendarDays aria-hidden /></span>
+          <span className="menu-label">Programmi</span>
+          <span className="menu-sub">Appuntamenti e culti</span>
+        </button>
         {menu.map(({ view, label, sub, Icon }) => (
           <button key={view} className={`menu-btn${view === 'dirette' ? ' wide' : ''}`} onClick={() => onGo(view)}>
             <Badge n={counts[view]} />
