@@ -627,3 +627,48 @@ button:disabled{opacity:.6}
 /* Scheda evidenziata dal tocco sul giorno: non finire sotto la barra
    fissa in alto quando viene portata in vista. */
 .prog-group .card{scroll-margin-top:4.5rem}
+
+/* Card «Oggi» in home (anteprima approvata da Ezio, 2026-12-30): solo
+   con almeno un programma oggi. Oggi sottile sopra (circa 35%),
+   Programmi più grande sotto (circa 65%); insieme stessa altezza di
+   Comunicazioni accanto (la riga della griglia si allunga per entrambe
+   le colonne). Senza programmi oggi niente stack: home normale. */
+.menu-today-stack{display:flex;flex-direction:column;gap:.75rem;min-width:0;min-height:0}
+@media(min-width:640px){.menu-today-stack{gap:.875rem}}
+.today-card{flex:35 1 0;min-height:0;min-width:0;display:flex;align-items:stretch;
+  border:1.5px solid var(--accent);border-radius:var(--radius);
+  background:var(--straordinario-bg);color:var(--text);overflow:hidden}
+.today-card.straordinario{background:var(--straordinario-card-bg);
+  border-color:var(--straordinario-card-border);color:var(--straordinario-card-text)}
+/* Freccette minimali < > ai lati: niente cerchi, niente sfondo */
+.today-arrow{flex:0 0 auto;width:1.7rem;min-height:0;padding:0;border:0;background:none;
+  color:inherit;display:flex;align-items:center;justify-content:center}
+.today-arrow svg{display:block}
+.today-centre{flex:1 1 auto;min-width:0;min-height:0;padding:.25rem .15rem;border:0;background:none;
+  color:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;text-align:center}
+.today-when{font-size:.68rem;font-weight:800;letter-spacing:.06em;line-height:1.15;
+  color:var(--novita);white-space:nowrap;font-variant-numeric:tabular-nums}
+.today-card.straordinario .today-when{color:var(--straordinario-card-text)}
+.today-name{display:flex;align-items:center;justify-content:center;gap:.35rem;max-width:100%;min-width:0}
+.today-top{display:flex;align-items:center;justify-content:center;gap:.45rem;max-width:100%}
+.today-icon{flex:0 0 auto;font-size:1.05rem;line-height:1.12}
+.today-activity{font-family:Georgia,"Times New Roman",serif;font-weight:700;
+  font-size:clamp(1.05rem,5.4vw,1.45rem);line-height:1.12;min-width:0;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.today-dots{display:flex;align-items:center;justify-content:center;gap:.3rem;line-height:1.15}
+.today-dot{width:6px;height:6px;border-radius:999px;border:1px solid currentColor;opacity:.55;flex:0 0 auto}
+.today-dot.active{background:currentColor;opacity:1}
+.today-count{font-size:.65rem;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
+/* Programmi sotto la card Oggi: più grande di Oggi, icona a sinistra */
+.menu-btn.programmi-compact{flex:65 1 0;min-height:0;flex-direction:row;justify-content:center;
+  gap:.625rem;padding:.5rem .625rem}
+.menu-icon.compact{height:2.5rem;width:2.5rem}
+.menu-icon.compact svg{width:1.35rem;height:1.35rem}
+.programmi-compact-text{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0;text-align:left}
+.menu-label.compact{font-size:clamp(1rem,5vw,1.4rem);line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.menu-sub.compact{font-size:clamp(.7rem,3.3vw,.85rem);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(min-width:640px){
+  .menu-icon.compact{height:2.75rem;width:2.75rem}
+  .today-when{font-size:.75rem}
+  .today-count{font-size:.7rem}
+}
