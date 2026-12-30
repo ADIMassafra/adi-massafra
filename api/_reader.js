@@ -1,4 +1,4 @@
-import { createHash } from "crypto";
+import { createHash, createHmac } from "crypto";
 import { adminClient, sendToOwner } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
@@ -77,7 +77,8 @@ async function readState(sb) {
   const readers = data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
   const profiles = data?.seen?.profiles && typeof data.seen.profiles === "object" ? data.seen.profiles : {};
   const requests = data?.seen?.requests && typeof data.seen.requests === "object" ? data.seen.requests : {};
-  return { readers, profiles, requests, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  const readerWatch = data?.seen?.readerWatch && typeof data.seen.readerWatch === "object" ? data.seen.readerWatch : {};
+  return { readers, profiles, requests, readerWatch, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -91,17 +92,18 @@ async function updateState(mutator) {
     const readers = structuredClone(state.readers);
     const profiles = structuredClone(state.profiles);
     const requests = structuredClone(state.requests);
-    const result = mutator(readers, profiles, requests);
+    const readerWatch = structuredClone(state.readerWatch || {});
+    const result = mutator(readers, profiles, requests, readerWatch);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers, profiles, requests }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -165,7 +167,7 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return { ...auth, role };
   }
   const hash = deviceHash(auth.email, device);
-  const outcome = await updateState((readers, profiles, requests) => {
+  const outcome = await updateState((readers, profiles, requests, readerWatch) => {
     const record = readers[auth.email];
     if (!record) {
       const req = requests[auth.email];
@@ -175,6 +177,7 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
       if (!req || changed || (needsProfile && !req.needsProfile)) {
         requests[auth.email] = { status: "pending", requestedAt: req?.requestedAt || new Date().toISOString(),
           nome: profiles[auth.email]?.nome || null, cognome: profiles[auth.email]?.cognome || null };
+        if (!req) readerWatch.seq = (Number(readerWatch.seq) || 0) + 1;
         return { value: { ok: false, code: needsProfile ? "profile" : "pending",
           newRequest: !req, nome: profiles[auth.email]?.nome, cognome: profiles[auth.email]?.cognome } };
       }
@@ -270,7 +273,7 @@ async function passwordState(email, password) {
 }
 
 async function recordRequest(email, nome, cognome) {
-  const isNew = await updateState((readers, profiles, requests) => {
+  const isNew = await updateState((readers, profiles, requests, readerWatch) => {
     if (readers[email] || requests[email]?.status === "rejected") {
       return { skipWrite: true, value: false };
     }
@@ -282,6 +285,7 @@ async function recordRequest(email, nome, cognome) {
       nome,
       cognome,
     };
+    if (created) readerWatch.seq = (Number(readerWatch.seq) || 0) + 1;
     return { value: created };
   });
   if (isNew) await notifyOwnerNewRequest(email, nome, cognome);
@@ -360,7 +364,7 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   const collaborator = await isCollaborator(auth.email, auth.token);
   const device = String(deviceId || "").trim();
   const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
-  const result = await updateState((readers, profiles, requests) => {
+  const result = await updateState((readers, profiles, requests, readerWatch) => {
     if (!collaborator) {
       const record = readers[auth.email];
       if (!record) {
@@ -370,6 +374,7 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
         const newRequest = !requests[auth.email];
         profiles[auth.email] = { nome, cognome };
         requests[auth.email] = { status: "pending", requestedAt: requests[auth.email]?.requestedAt || new Date().toISOString(), nome, cognome };
+        if (newRequest) readerWatch.seq = (Number(readerWatch.seq) || 0) + 1;
         return { value: { ok: true, email: auth.email, role: "pending", newRequest } };
       }
       if (!hash || (record.deviceHash && record.deviceHash !== hash)) {
@@ -489,4 +494,14 @@ export async function removeReader(rawEmail) {
     delete requests[email];
     return { value: { ok: true, email } };
   });
+}
+
+// Segnale anonimo per Muse: cambia solo a ogni nuova richiesta.
+// Non espone nomi, email, numero o orario delle richieste.
+export async function readerWatchFingerprint() {
+  const sb = adminClient();
+  const { readerWatch } = await readState(sb);
+  const seq = Number(readerWatch?.seq) || 0;
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY || "adi-massafra";
+  return createHmac("sha256", key).update(`adi-reader-watch:${seq}`).digest("hex");
 }
