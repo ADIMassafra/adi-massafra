@@ -1722,7 +1722,7 @@ function Contatti({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader
     onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
     const rows: [string, string][] = [
-      ['Ruolo', open.ruolo], ['Telefono', open.telefono], ['Cellulare', open.cellulare],
+      ['Telefono', open.telefono], ['Cellulare', open.cellulare],
       ['Email', open.email], ['Indirizzo', open.indirizzo], ['Sito web', open.sito], ['Note', open.note],
     ];
     return (
