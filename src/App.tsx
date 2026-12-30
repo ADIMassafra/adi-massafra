@@ -70,6 +70,9 @@ export default function App() {
   const [loadedOk, setLoadedOk] = useState(false);
   const [error, setError] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
+  // Solo il proprietario (non i collaboratori) salva la tonalità
+  // dei cantici per tutti: serve distinguere i due ruoli.
+  const [isOwner, setIsOwner] = useState(false);
   const [adminEmail, setAdminEmail] = useState<string | null>(null);
   // Accesso lettori: senza email autorizzata e dispositivo collegato
   // non si caricano e non si mostrano i contenuti. Proprietario e
@@ -152,7 +155,7 @@ export default function App() {
     const { data: { session } } = await sb.auth.getSession();
     if (seq !== accessCheckSeq.current) return;
     if (!session) {
-      setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false);
+      setIsAdmin(false); setIsOwner(false); setAdminEmail(null); setAdminUnlocked(false);
       if (window.location.hash.includes('type=recovery')) setAccessState('recovery');
       else setAccessState('login');
       return;
@@ -171,19 +174,20 @@ export default function App() {
         setAccessEmail(body.email || session.user.email || '');
         setAdminEmail(body.email || session.user.email || null);
         setIsAdmin(body.role === 'owner' || body.role === 'collaborator');
+        setIsOwner(body.role === 'owner');
         setAccessCode('');
         setAccessState(window.location.hash.includes('type=recovery') ? 'recovery' : 'allowed');
         return;
       }
       if (res.status === 401) {
-        setIsAdmin(false); setAdminEmail(null); setAdminUnlocked(false);
+        setIsAdmin(false); setIsOwner(false); setAdminEmail(null); setAdminUnlocked(false);
         setAccessState('login');
         return;
       }
       if (res.status === 403) {
         setContents(emptyContents); contentsRequested.current = false;
         setLoaded(false); setLoadedOk(false);
-        setIsAdmin(false); setAdminUnlocked(false);
+        setIsAdmin(false); setIsOwner(false); setAdminUnlocked(false);
         setAccessEmail(body.email || session.user.email || '');
         setAdminEmail(null);
         setAccessCode(body.code || 'unauthorized');
@@ -206,7 +210,7 @@ export default function App() {
       // Accesso appena fatto con email e password: già verificato.
       if (event === 'SIGNED_IN') setAdminUnlocked(true);
       if (event === 'SIGNED_OUT') {
-        setAdminUnlocked(false); setIsAdmin(false); setAdminEmail(null);
+        setAdminUnlocked(false); setIsAdmin(false); setIsOwner(false); setAdminEmail(null);
         setContents(emptyContents); contentsRequested.current = false;
         setAccessState('login');
         return;
@@ -334,7 +338,9 @@ export default function App() {
         <Comunicazioni items={comunicazioniVisibili} isNew={isNew} mark={mark} showDate={showAdmin} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />
       )}
       {view === 'ebook' && <Ebooks items={contents.ebook} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
-      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin} onSaved={() => void load()} onHeader={setHeader} />}
+      {view === 'cantici' && <Cantici items={contents.cantici} isNew={isNew} mark={mark} isAdmin={showAdmin}
+        isOwner={isOwner && !preview} ownerUnlocked={adminUnlocked && !preview}
+        onRequestUnlock={requestUnlock} onSaved={() => void load()} onHeader={setHeader} />}
       {view === 'dirette' && <Dirette items={contents.dirette} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
       {view === 'contatti' && <Contatti items={contents.contatti} isNew={isNew} mark={mark} onHeader={setHeader} isAdmin={showAdmin} onSaved={() => void load()} />}
       {view === 'social' && (
@@ -1309,9 +1315,14 @@ function MusicistiGate({ onUnlock }: { onUnlock: () => void }) {
   );
 }
 
-function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
+function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onRequestUnlock, onSaved, onHeader }: { onHeader:(f:(()=>void)|null)=>void;
   items: Hymn[]; isNew: (c: string, a: string) => boolean;
   mark: (c: string, a: string) => void; isAdmin: boolean; onSaved: () => void;
+  // «Salva tonalità per tutti»: solo proprietario. Il pulsante si
+  // vede anche a modalità responsabile bloccata (a ogni apertura
+  // lo è): toccandolo parte lo sblocco e poi il salvataggio.
+  isOwner: boolean; ownerUnlocked: boolean;
+  onRequestUnlock: (after: () => void) => void;
 }) {
   const [folder, setFolderState] = useState<string | null>(() => currentParams().get('cartella'));
   const setFolder = (f: string | null) => { setFolderState(f); updateNav({ cartella: f }); };
@@ -1326,6 +1337,10 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
   const [mode, setModeState] = useState<'testo' | 'musicisti'>(() => currentParams().get('modo') === 'musicisti' ? 'musicisti' : 'testo');
   const setMode = (m: 'testo' | 'musicisti') => { setModeState(m); updateNav({ modo: m === 'musicisti' ? 'musicisti' : null }); };
   const [semis, setSemis] = useState(0);
+  const [keySaving, setKeySaving] = useState(false);
+  const [keyMsg, setKeyMsg] = useState('');
+  const [keyError, setKeyError] = useState('');
+  const changeSemis = (n: number) => { setSemis(n); setKeyMsg(''); setKeyError(''); };
   const [musicistiUnlocked, setMusicistiUnlocked] = useState(musicistiRemembered);
   const [editing, setEditing] = useState<Record<string, unknown> | null>(null);
   const canSeeMusicisti = isAdmin || musicistiUnlocked;
@@ -1358,17 +1373,32 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
           <>
             {key && <p className="key">Tonalità: <strong>{key}</strong></p>}
             <div className="transpose">
-              <button onClick={() => setSemis(semis - 1)}>−</button>
-              <button onClick={() => setSemis(semis + 1)}>+</button>
+              <button onClick={() => changeSemis(semis - 1)}>−</button>
+              <button onClick={() => changeSemis(semis + 1)}>+</button>
             </div>
-            {semis !== 0 && <button className="link-btn" onClick={() => setSemis(0)}>Torna alla tonalità originale</button>}
-            {isAdmin && semis !== 0 && (
-              <button className="primary" onClick={async () => {
-                const { saveOverride } = await import('./lib/supabase');
-                await saveOverride('cantici', open.codice, { trasposizione: open.trasposizione + semis });
-                setSemis(0); onSaved();
-              }}>Salva tonalità per tutti</button>
+            {isOwner && (
+              <button className="primary add-btn save-key-btn" disabled={semis === 0 || keySaving} onClick={() => {
+                const codice = open.codice;
+                const trasposizione = open.trasposizione + semis;
+                const doSave = async () => {
+                  setKeySaving(true); setKeyMsg(''); setKeyError('');
+                  try {
+                    await saveOverride('cantici', codice, { trasposizione });
+                    setSemis(0); setKeyMsg('Tonalità salvata'); onSaved();
+                  } catch (e) {
+                    setKeyError(e instanceof Error ? e.message : 'Salvataggio non riuscito: riprova.');
+                  } finally { setKeySaving(false); }
+                };
+                // Bloccato (come a ogni apertura): prima lo sblocco
+                // con impronta/PIN/password, poi salva da solo.
+                // Annullando lo sblocco la tonalità scelta resta.
+                if (ownerUnlocked) void doSave();
+                else onRequestUnlock(() => { void doSave(); });
+              }}>{keySaving ? 'Salvataggio…' : 'Salva tonalità per tutti'}</button>
             )}
+            {keyMsg && <p className="success" role="status">{keyMsg}</p>}
+            {keyError && <p className="error" role="alert">{keyError}</p>}
+            {semis !== 0 && <button className="link-btn" onClick={() => changeSemis(0)}>Torna alla tonalità originale</button>}
             <div className="chords">
               {open.accordi.split('\n').map((line, i) => <ChordLine key={i} line={line} semis={open.trasposizione + semis} />)}
             </div>
@@ -1420,7 +1450,7 @@ function Cantici({ items, isNew, mark, isAdmin, onSaved, onHeader }: { onHeader:
       {isAdmin && folder && <button className="primary add-btn" onClick={() => setEditing({ cartella: folder })}>+ Aggiungi cantico</button>}
       <div className="cards">
         {list.map((h) => (
-          <article key={h.codice} className="card" onClick={() => { mark(h.codice, h.aggiornato); setMode('testo'); setSemis(0); setOpen(h); }}>
+          <article key={h.codice} className="card" onClick={() => { mark(h.codice, h.aggiornato); setMode('testo'); changeSemis(0); setOpen(h); }}>
             <div className="card-row">
               <strong>{h.numero}. {h.titolo}</strong>
               {canSeeMusicisti && h.tonalita && <span className="key-chip">{transposeChord(h.tonalita, h.trasposizione)}</span>}

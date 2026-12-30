@@ -46,7 +46,7 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
-  const { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
+  let { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
   // Riordino Contatti/Social con le freccette, come nell'app Muse:
   // le due voci si scambiano i dati nel foglio condiviso, ma ogni
   // riga conserva il suo "Aggiornato il": nessun badge Novità e
@@ -83,6 +83,25 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, sheet: false });
   }
   if (!sezione || !codice) return res.status(400).json({ ok: false, error: "dati mancanti" });
+  // Tonalità cantici: la salva per tutti solo il proprietario.
+  // I musicisti trasposero in modo temporaneo con −/+ e i
+  // collaboratori non devono cambiarla: un salvataggio di sola
+  // trasposizione da collaboratore viene rifiutato; se un
+  // collaboratore modifica un cantico (accordi, testo…) il campo
+  // trasposizione viene tolto dai dati, così la tonalità salvata
+  // dal proprietario resta intatta e il resto si salva come prima.
+  if (sezione === "cantici" && dati && typeof dati === "object"
+      && Object.prototype.hasOwnProperty.call(dati, "trasposizione")) {
+    if (!auth.isOwner) {
+      if (Object.keys(dati).length === 1) {
+        return res.status(403).json({ ok: false, error: "Solo il proprietario può salvare la tonalità per tutti." });
+      }
+      dati = { ...dati };
+      delete dati.trasposizione;
+    } else if (!Number.isInteger(dati.trasposizione)) {
+      return res.status(400).json({ ok: false, error: "Tonalità non valida." });
+    }
+  }
   const row = {
     sezione, codice, dati: dati || {}, eliminato: Boolean(eliminato),
     aggiornato_il: new Date().toISOString(),
