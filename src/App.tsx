@@ -13,7 +13,8 @@ import { storedPasskey, verifyPasskey } from './lib/passkey';
 import { getDeviceId } from './lib/device';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, removePushRegistration, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
-import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronLeft, ChevronRight, Fingerprint, LockKeyhole } from 'lucide-react';
+import { hasInstallPrompt, isAndroidDevice, isIOSDevice, promptInstall, subscribeInstallPrompt, wasInstalled } from './lib/install';
+import { CalendarDays, Megaphone, BookOpen, Music, MonitorPlay, ContactRound, AtSign, MapPin, Pin, ArrowLeft, Eye, EyeOff, Minus, Plus, BookUser, Briefcase, ChevronLeft, ChevronRight, Fingerprint, LockKeyhole, X } from 'lucide-react';
 
 type View = 'home' | 'programmi' | 'comunicazioni' | 'ebook' | 'cantici' | 'dirette' | 'contatti' | 'social' | 'admin';
 
@@ -390,6 +391,8 @@ export default function App() {
       )}
       {view === 'admin' && isAdmin && adminUnlocked && <Admin contents={contents} onSaved={() => void load()} />}
 
+      {view === 'home' && <InstallBanner />}
+
       {lockOpen && adminEmail && (
         <CollaboratorLock email={adminEmail}
           onSuccess={() => {
@@ -439,6 +442,7 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
       <h1>ADI Massafra</h1>
       <p className="reader-gate-sub">Accesso riservato ai membri comunitari</p>
       {children}
+      <InstallBanner />
     </main>
   );
 
@@ -703,22 +707,125 @@ function CollaboratorLock({ email, onSuccess, onCancel }: {
   );
 }
 
+// Banner «Installa l'app» (anteprima approvata da Ezio, 2026-12-30):
+// compare in basso solo aprendo il link nel browser del telefono
+// (schermata di accesso e home), mai nell'app già installata.
+// Android/Chrome: «Installa» apre la finestra di installazione del
+// telefono; se il browser non la offre (o si apre da WhatsApp),
+// mostra i passaggi dal menu. iPhone/iPad: Safari non offre una
+// finestra automatica, quindi «Installa» mostra Condividi →
+// «Aggiungi a schermata Home». La × lo rimanda di 7 giorni.
+function InstallBanner() {
+  const android = isAndroidDevice();
+  const ios = isIOSDevice();
+  const [standalone, setStandalone] = useState(() => isStandalone());
+  const [installed, setInstalled] = useState(() => wasInstalled());
+  const [promptReady, setPromptReady] = useState(() => hasInstallPrompt());
+  const [dismissed, setDismissed] = useState(() => {
+    try { return Date.now() < Number(localStorage.getItem('adi-installa-banner-rimanda') || 0); }
+    catch { return false; }
+  });
+  const [showHelp, setShowHelp] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [checkingInstalled, setCheckingInstalled] = useState(
+    () => android && 'getInstalledRelatedApps' in navigator,
+  );
+
+  useEffect(() => subscribeInstallPrompt(() => {
+    setPromptReady(hasInstallPrompt());
+    setInstalled(wasInstalled());
+  }), []);
+  useEffect(() => {
+    const media = window.matchMedia('(display-mode: standalone)');
+    const onChange = () => setStandalone(isStandalone());
+    media.addEventListener?.('change', onChange);
+    return () => media.removeEventListener?.('change', onChange);
+  }, []);
+  useEffect(() => {
+    // Android/Chrome sa dire se questa stessa app è già installata:
+    // in quel caso, anche aprendo il link nel browser, niente banner.
+    const nav = navigator as Navigator & {
+      getInstalledRelatedApps?: () => Promise<unknown[]>;
+    };
+    if (!android || !nav.getInstalledRelatedApps) return;
+    let cancelled = false;
+    nav.getInstalledRelatedApps()
+      .then((apps) => {
+        if (cancelled) return;
+        if (apps.length > 0) {
+          setInstalled(true);
+          try { localStorage.setItem('adi-app-installata', '1'); } catch { /* ignore */ }
+        }
+      })
+      .catch(() => { /* controllo non disponibile: resta il banner */ })
+      .finally(() => { if (!cancelled) setCheckingInstalled(false); });
+    return () => { cancelled = true; };
+  }, [android]);
+
+  const visible = (android || ios) && !standalone && !installed && !dismissed && !checkingInstalled;
+  useEffect(() => {
+    document.body.classList.toggle('install-banner-open', visible);
+    return () => document.body.classList.remove('install-banner-open');
+  }, [visible]);
+  if (!visible) return null;
+
+  const dismiss = () => {
+    try {
+      localStorage.setItem('adi-installa-banner-rimanda', String(Date.now() + 7 * 24 * 3600 * 1000));
+    } catch { /* ignore */ }
+    setDismissed(true);
+  };
+  const install = async () => {
+    if (ios || !promptReady) { setShowHelp((v) => !v); return; }
+    setBusy(true);
+    try {
+      const outcome = await promptInstall();
+      if (outcome === 'accepted') setInstalled(true);
+      else setShowHelp(true);
+    } catch {
+      setShowHelp(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="install-banner" aria-label="Installa l’app">
+      <button type="button" className="install-banner-close" aria-label="Chiudi" onClick={dismiss}>
+        <X size={18} aria-hidden />
+      </button>
+      <div className="install-banner-main">
+        <img className="install-banner-logo" src="/logo.jpg" alt="" aria-hidden draggable={false} />
+        <div className="install-banner-text">
+          <strong>Installa l’app</strong>
+          <span>ADI Massafra sulla schermata Home</span>
+        </div>
+        <button type="button" className="install-banner-btn" disabled={busy}
+          aria-expanded={showHelp} onClick={() => void install()}>
+          {busy ? 'Attendi…' : 'Installa'}
+        </button>
+      </div>
+      {showHelp && (
+        <p className="install-banner-help">
+          {ios
+            ? 'In Safari tocca Condividi, poi «Aggiungi a schermata Home» e infine «Aggiungi». Se non vedi Condividi, apri prima questo link in Safari.'
+            : 'Tocca il menu ⋮ del browser, poi «Installa app» oppure «Aggiungi a schermata Home». Se sei dentro WhatsApp, apri prima il link in Chrome.'}
+        </p>
+      )}
+    </section>
+  );
+}
+
 // Banner notifiche: all'apertura/installazione chiede di attivarle.
 // Il permesso del browser parte solo al tocco sul pulsante (regola dei browser).
 function NotifyBanner() {
   const [state, setState] = useState<PushState | 'loading'>('loading');
-  const [installEvent, setInstallEvent] = useState<any>(null);
   const [dismissed, setDismissed] = useState(() => {
     const until = Number(localStorage.getItem('adi-notifiche-rimanda') || 0);
     return Date.now() < until;
   });
   const [msg, setMsg] = useState('');
   useEffect(() => { void currentPushState().then(setState); }, []);
-  useEffect(() => {
-    const onPrompt = (e: Event) => { e.preventDefault(); setInstallEvent(e); };
-    window.addEventListener('beforeinstallprompt', onPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', onPrompt);
-  }, []);
   if (state === 'loading' || state === 'subscribed') return null;
   if (dismissed && state !== 'denied') return null;
   const iosNeedsInstall = isIOS() && !isStandalone();
@@ -732,11 +839,6 @@ function NotifyBanner() {
     } catch {
       setMsg('Attivazione non riuscita: riprova tra poco.');
     }
-  };
-  const install = async () => {
-    if (!installEvent) return;
-    await installEvent.prompt();
-    setInstallEvent(null);
   };
   const later = () => {
     localStorage.setItem('adi-notifiche-rimanda', String(Date.now() + 7 * 24 * 3600 * 1000));
@@ -756,9 +858,6 @@ function NotifyBanner() {
       <div className="notify-actions">
         {!iosNeedsInstall && state !== 'denied' && pushSupported() && (
           <button className="notify-btn" onClick={() => void activate()}>Attiva notifiche</button>
-        )}
-        {installEvent && !isStandalone() && (
-          <button className="notify-btn secondary" onClick={() => void install()}>Installa l’app</button>
         )}
         <button className="notify-later" onClick={later}>Più tardi</button>
       </div>

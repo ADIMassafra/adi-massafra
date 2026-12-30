@@ -8,8 +8,8 @@ self.addEventListener("push", (event) => {
   const title = data.title || "ADI Massafra";
   const options = {
     body: data.body || "C'è una novità nell'app ADI Massafra.",
-    icon: "/logo.png",
-    badge: "/logo.png",
+    icon: "/icon-192.png",
+    badge: "/icon-192.png",
     tag: data.tag || "adi-massafra-novita",
     renotify: true,
     silent: false,
