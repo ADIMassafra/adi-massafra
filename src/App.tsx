@@ -868,14 +868,14 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
   // anche nel mese corrente / periodo già mostrato: prima loro in ordine
   // cronologico, poi gli altri programmi in ordine cronologico, senza
   // duplicati. Toccando un giorno specifico restano solo i programmi di
-  // quel giorno, con lo straordinario per primo.
+  // quel giorno, in ordine cronologico (straordinari inclusi nella loro
+  // posizione per orario), così il tocco ripetuto sul giorno li evidenzia
+  // uno dopo l'altro dall'alto in basso.
   const byDateTime = (a: Programme, b: Programme) =>
     `${a.data}T${a.ora}`.localeCompare(`${b.data}T${b.ora}`);
   const sortedList = [...list].sort(byDateTime);
   const pinned = selectedDate ? [] : sortedList.filter((p) => p.straordinario);
-  const rest = selectedDate
-    ? [...sortedList].sort((a, b) => Number(b.straordinario) - Number(a.straordinario) || byDateTime(a, b))
-    : sortedList.filter((p) => !p.straordinario);
+  const rest = selectedDate ? sortedList : sortedList.filter((p) => !p.straordinario);
   const groupByDate = (arr: Programme[]) => {
     const map = new Map<string, Programme[]>();
     for (const p of arr) {
@@ -902,6 +902,26 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
     setSelectedDate(null);
   };
   const openProgramme = (p: Programme) => { mark(p.codice, p.aggiornato); setDetail(p); };
+  // Tocco su un giorno del calendario: seleziona il giorno, mostra sotto
+  // i suoi programmi in ordine cronologico ed evidenzia (contorno rosso)
+  // il primo. Toccando di nuovo lo stesso giorno si passa al secondo,
+  // poi al terzo e così via, ripartendo dal primo dopo l'ultimo;
+  // toccando un altro giorno si riparte dal suo primo programma. Solo
+  // il programma evidenziato perde il badge Novità, come toccando la
+  // sua scheda; la scheda evidenziata viene portata in vista se serve.
+  const tapDay = (data: string, dayItems: Programme[]) => {
+    const ordered = [...dayItems].sort(byDateTime);
+    if (!ordered.length) return;
+    const current = selectedDate === data
+      ? ordered.findIndex((p) => p.codice === highlight)
+      : -1;
+    const target = ordered[(current + 1) % ordered.length];
+    setSelectedDate(data);
+    setHighlight(target.codice);
+    mark(target.codice, target.aggiornato);
+    setTimeout(() => document.getElementById(`prog-${target.codice}`)
+      ?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 80);
+  };
   const jumpUnread = () => {
     const p = unread[0];
     if (!p) return;
@@ -979,16 +999,17 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
             const dayIcons = [...new Set(dayItems.flatMap((p) => p.icone))].slice(0, 2);
             return (
               <button key={data} disabled={!dayItems.length}
-                className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''} ${selectedDate === data ? 'selected' : ''}`}
-                onClick={() => {
-                  // Come Muse: il giorno si evidenzia e il programma
-                  // compare sotto; si apre solo toccando il programma.
-                  dayItems.forEach((p) => mark(p.codice, p.aggiornato));
-                  setSelectedDate(data);
-                  setTimeout(() => document.getElementById('programme-list')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
-                }}>
+                aria-label={dayItems.length
+                  ? `${cap(fmtDate(data))}: ${dayItems.length} ${dayItems.length === 1 ? 'programma' : 'programmi'}`
+                  : cap(fmtDate(data))}
+                className={`cal-day ${data === today ? 'today' : ''} ${straordinario ? 'straordinario' : ''} ${selectedDate === data ? 'selected' : ''} ${dayItems.length >= 2 ? 'has-count' : ''}`}
+                onClick={() => tapDay(data, dayItems)}>
                 <span>{i + 1}</span>
                 {dayItems.length > 0 && <small className="cal-icons">{dayIcons.length ? dayIcons.map(iconEmoji).join('') : '•'}</small>}
+                {/* Numerino rosso in alto a destra solo con 2+ programmi
+                    quel giorno (fissi mer/ven/dom inclusi, sono in items);
+                    con 0 o 1 il calendario resta pulito. */}
+                {dayItems.length >= 2 && <span className="cal-count" aria-hidden="true">{dayItems.length}</span>}
                 {hasUnread && <i className="red-dot" />}
               </button>
             );
@@ -1014,7 +1035,7 @@ function Programmi({ items, isNew, mark, today, onHeader, onHeaderBadge, isAdmin
           <div className="cards">
         {dayItems.map((p) => (
           <article key={p.codice} id={`prog-${p.codice}`}
-            className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''} ${selectedDate === p.data ? 'selected-day' : ''}`}
+            className={`card ${p.straordinario ? 'pinned' : ''} ${highlight === p.codice ? 'highlight' : ''}`}
             onClick={() => openProgramme(p)}>
             {p.straordinario && <PinnedIcon />}
             <div className="card-row">
