@@ -815,3 +815,26 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
   .member-action{font-size:.72rem}
   .member-row-name{font-size:.98rem}
 }
+
+/* Conferma rimozione dalla scheda membro: finestra chiara con
+   nome, domanda e pulsanti Annulla / Rimuovi. Finché non si tocca
+   «Rimuovi» qui dentro, nessuno viene rimosso. */
+.member-remove-overlay{position:fixed;inset:0;z-index:70;background:rgba(20,14,4,.55);
+  display:flex;align-items:center;justify-content:center;padding:1rem}
+.member-remove-card{width:100%;max-width:26rem;text-align:center;align-items:center;gap:.55rem;
+  border-color:color-mix(in srgb,var(--novita) 45%,var(--border));
+  box-shadow:0 12px 32px rgba(60,40,0,.28)}
+.member-remove-name{font-family:Georgia,"Times New Roman",serif;
+  font-size:clamp(1.45rem,6vw,1.8rem);line-height:1.15;overflow-wrap:anywhere}
+.member-remove-email{color:var(--dim);overflow-wrap:anywhere}
+.member-remove-question{margin:.45rem 0 0;font-size:1.2rem;font-weight:700;line-height:1.35}
+.member-remove-card .admin-desc{margin:0}
+.member-remove-actions{display:flex;gap:.65rem;width:100%;margin-top:.7rem}
+.member-remove-actions button{flex:1 1 0;min-width:0;min-height:3.1rem;
+  display:inline-flex;align-items:center;justify-content:center;gap:.4rem;
+  border-radius:999px;font-size:1.05rem;font-weight:700;white-space:nowrap}
+.member-remove-cancel{background:var(--surface);color:var(--text);
+  border:1px solid color-mix(in srgb,var(--accent) 60%,var(--border))}
+.member-remove-confirm{background:var(--novita);color:var(--on-novita);border:0}
+.member-remove-actions button:disabled{opacity:.55;cursor:default}
+.member-remove-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}

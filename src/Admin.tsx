@@ -173,6 +173,12 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [actorRole, setActorRole] = useState<'owner' | 'pastor' | 'collaborator' | null>(null);
   const [membri, setMembri] = useState<Membro[]>([]);
   const [membroAperto, setMembroAperto] = useState<string | null>(null);
+  // Conferma rimozione dalla scheda: toccando «Rimuovi» si apre
+  // solo questa finestra (nome + domanda); la rimozione parte
+  // esclusivamente dal pulsante «Rimuovi» della finestra, mentre
+  // «Annulla» (o tocco fuori / Esc) la chiude senza fare niente.
+  const [rimozioneDaConfermare, setRimozioneDaConfermare] =
+    useState<{ email: string; name: string; role: Membro['role'] } | null>(null);
   type Richiesta = { email: string; nome?: string | null; cognome?: string | null; status: 'pending'|'rejected'; requestedAt?: string | null };
   const [richieste, setRichieste] = useState<Richiesta[]>([]);
   const [nuovaEmailLettore, setNuovaEmailLettore] = useState('');
@@ -213,7 +219,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     return v && valid.includes(v as AdminView) ? (v as AdminView) : 'menu';
   });
   // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
-  const setView = (v: AdminView) => { setViewState(v); if (v !== 'lettori') setMembroAperto(null); updateNav({ impostazioni: v === 'menu' ? null : v }); };
+  const setView = (v: AdminView) => { setViewState(v); setRimozioneDaConfermare(null); if (v !== 'lettori') setMembroAperto(null); updateNav({ impostazioni: v === 'menu' ? null : v }); };
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
   // Menù Impostazioni del solo proprietario: un collaboratore che
   // arriva da un vecchio link torna al menù con i suoi quattro menù.
@@ -483,6 +489,34 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       setLettoriError(e instanceof Error ? e.message : 'Cambio ruolo non riuscito: riprova.');
     } finally { setLettoriBusy(false); }
   };
+  // Rimozione vera e propria: chiamata SOLO dal pulsante «Rimuovi»
+  // della finestra di conferma. Ricontrolla la gerarchia (Ezio >
+  // Pastore > Collaboratori > Membri, mai se stesso/proprietario)
+  // prima di chiamare il server, che applica le stesse regole.
+  const confermaRimozioneMembro = async () => {
+    const target = rimozioneDaConfermare;
+    if (!target || lettoriBusy) return;
+    if (target.role === 'owner' || actorRank <= targetRank(target.role)
+        || target.email.toLowerCase() === user?.toLowerCase()) {
+      setRimozioneDaConfermare(null);
+      setLettoriError('Non puoi rimuovere questa persona.');
+      return;
+    }
+    setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+    try {
+      await readerAccessAction('remove', target.email);
+      if (isOwner) {
+        await supabase!.from('admin_users').delete().eq('email', target.email);
+        void loadCollaboratori();
+      }
+      setRimozioneDaConfermare(null);
+      setMembroAperto(null);
+      setLettoriMsg(`${target.email} rimosso dai membri autorizzati.`);
+    } catch (e) {
+      setRimozioneDaConfermare(null);
+      setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
+    } finally { setLettoriBusy(false); }
+  };
   const items = (contents[section.id as keyof Contents] as unknown as Record<string, unknown>[]) ?? [];
   const save = async () => {
     if (!editing) return;
@@ -533,7 +567,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           ))}
         </nav>
       ) : view === 'lettori' && membroSel ? (
-        <button className="admin-back" onClick={() => setMembroAperto(null)}>‹ Membri autorizzati</button>
+        <button className="admin-back" onClick={() => { setRimozioneDaConfermare(null); setMembroAperto(null); }}>‹ Membri autorizzati</button>
       ) : (
         <button className="admin-back" onClick={() => setView('menu')}>← Impostazioni</button>
       )}
@@ -626,24 +660,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   setLettoriError(e instanceof Error ? e.message : 'Reset non riuscito: riprova.');
                 } finally { setLettoriBusy(false); }
               }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
+            {/* Apre solo la finestra di conferma: qui non si rimuove
+                ancora nessuno, serve il «Rimuovi» della finestra. */}
             <button type="button" className="member-action danger"
               disabled={lettoriBusy || membroSel.role === 'owner'
                 || actorRank <= targetRank(membroSel.role)}
-              onClick={async () => {
-                if (!confirm(`Rimuovere ${memberDisplayName(membroSel)} (${membroSel.email}) dai membri autorizzati? Perde subito l’accesso all’app e le notifiche.`)) return;
-                setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
-                try {
-                  await readerAccessAction('remove', membroSel.email);
-                  if (isOwner) {
-                    await supabase!.from('admin_users').delete().eq('email', membroSel.email);
-                    void loadCollaboratori();
-                  }
-                  setMembroAperto(null);
-                  setLettoriMsg(`${membroSel.email} rimosso dai membri autorizzati.`);
-                } catch (e) {
-                  setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
-                } finally { setLettoriBusy(false); }
-              }}><Trash2 size={16} aria-hidden /> Rimuovi</button>
+              onClick={() => setRimozioneDaConfermare({
+                email: membroSel.email,
+                name: memberDisplayName(membroSel),
+                role: membroSel.role,
+              })}><Trash2 size={16} aria-hidden /> Rimuovi</button>
           </div>
           {membroSel.role !== 'owner' && effectiveActor !== 'collaborator' && (
             <div className="member-role-actions" aria-label="Ruoli">
@@ -679,6 +705,38 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                     : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo possono rimuovere solo Ezio e il Pastore.'
                   : 'Da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'}
           </p>
+          {rimozioneDaConfermare && (
+            <div className="member-remove-overlay"
+              onClick={() => { if (!lettoriBusy) setRimozioneDaConfermare(null); }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !lettoriBusy) setRimozioneDaConfermare(null);
+              }}>
+              <div className="admin-card member-remove-card" role="alertdialog" aria-modal="true"
+                aria-labelledby="member-remove-question"
+                aria-describedby="member-remove-consequence"
+                onClick={(e) => e.stopPropagation()}>
+                <strong className="member-remove-name">{rimozioneDaConfermare.name}</strong>
+                <span className="member-remove-email">{rimozioneDaConfermare.email}</span>
+                <p id="member-remove-question" className="member-remove-question">
+                  {'Vuoi rimuovere proprio questa persona dall\'app?'}
+                </p>
+                <p id="member-remove-consequence" className="admin-desc">
+                  Perde subito l’accesso all’app e le notifiche.
+                </p>
+                <div className="member-remove-actions">
+                  {/* Annulla chiude e basta: nessuna chiamata, nessuna rimozione. */}
+                  <button type="button" className="member-remove-cancel" autoFocus
+                    disabled={lettoriBusy}
+                    onClick={() => setRimozioneDaConfermare(null)}>Annulla</button>
+                  <button type="button" className="member-remove-confirm"
+                    disabled={lettoriBusy}
+                    onClick={() => void confermaRimozioneMembro()}>
+                    <Trash2 size={17} aria-hidden /> Rimuovi
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </section>
       )}
       {view === 'lettori' && isAdmin && !membroSel && (
@@ -747,7 +805,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   : membro.role === 'collaborator'
                     ? `${memberDisplayName(membro)}, collaboratore`
                     : memberDisplayName(membro)}
-                onClick={() => { setLettoriMsg(''); setLettoriError(''); setMembroAperto(membro.email); }}>
+                onClick={() => { setLettoriMsg(''); setLettoriError(''); setRimozioneDaConfermare(null); setMembroAperto(membro.email); }}>
                 <span className="member-avatar" aria-hidden>{memberInitials(membro)}</span>
                 <span className="member-row-name">{memberDisplayName(membro)}</span>
                 {membro.role === 'pastor' && (
