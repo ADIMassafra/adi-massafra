@@ -163,7 +163,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
   // Elenco unico Membri autorizzati con gerarchia: Ezio > Pastore >
-  // Collaboratori > Membri. Nella lista solo nome e cognome (✝ per
+  // Collaboratori > Membri. Nella lista solo nome e cognome (👔 per
   // il Pastore, scudo dorato per i collaboratori); email, pulsanti
   // e ruoli nella scheda del membro.
   type Membro = { email: string; nome?: string | null; cognome?: string | null;
@@ -601,7 +601,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <strong className="member-detail-name">{memberDisplayName(membroSel)}</strong>
             {membroSel.role === 'pastor' && (
               <span className="member-role-pill pastor">
-                <span aria-hidden>✝</span> Pastore
+                <span aria-hidden>👔</span> Pastore
               </span>
             )}
             {membroSel.role === 'collaborator' && (
@@ -653,7 +653,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   aria-pressed={membroSel.role === 'pastor'}
                   disabled={lettoriBusy}
                   onClick={() => void toggleRole(membroSel, 'pastor', membroSel.role !== 'pastor')}>
-                  <span aria-hidden>✝</span> Pastore
+                  <span aria-hidden>👔</span> Pastore
                   {membroSel.role === 'pastor' && <Check size={16} aria-hidden />}
                 </button>
               )}
@@ -731,7 +731,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           </>}
           <div className="member-legend">
             <span className="member-legend-left">
-              <span className="member-legend-item"><span className="member-pastor-cross" aria-hidden>✝</span> = Pastore</span>
+              <span className="member-legend-item"><span className="member-pastor-icon" aria-hidden>👔</span> = Pastore</span>
               <span className="member-legend-item"><ShieldCheck size={20} aria-hidden /> = collaboratore</span>
             </span>
             <span className="member-count">
@@ -751,7 +751,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 <span className="member-avatar" aria-hidden>{memberInitials(membro)}</span>
                 <span className="member-row-name">{memberDisplayName(membro)}</span>
                 {membro.role === 'pastor' && (
-                  <span className="member-shield pastor" aria-hidden>✝</span>
+                  <span className="member-shield pastor" aria-hidden>👔</span>
                 )}
                 {membro.role === 'collaborator' && (
                   <span className="member-shield" aria-hidden><ShieldCheck size={19} /></span>
@@ -814,7 +814,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {membriVisibili.filter((m) => m.role === 'pastor' || m.role === 'collaborator').map((m) => (
             <div key={m.email} className="card">
               <strong className="person-name">
-                {m.role === 'pastor' ? '✝ ' : ''}{memberDisplayName(m)}
+                {m.role === 'pastor' ? '👔 ' : ''}{memberDisplayName(m)}
               </strong>
               <p className="person-email">{m.email}{m.role === 'pastor' ? ' — Pastore' : ''}</p>
               {m.role === 'pastor'
