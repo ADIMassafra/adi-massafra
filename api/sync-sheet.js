@@ -10,7 +10,7 @@ export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ ok: false, error: "method" });
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
-  if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo il proprietario può usare Google Fogli." });
+  if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo Ezio può usare Google Fogli." });
   if (!sheetsConfigured()) {
     return res.status(200).json({
       ok: false, configured: false,

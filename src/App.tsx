@@ -174,7 +174,7 @@ export default function App() {
       if (res.ok && body.ok) {
         setAccessEmail(body.email || session.user.email || '');
         setAdminEmail(body.email || session.user.email || null);
-        setIsAdmin(body.role === 'owner' || body.role === 'collaborator');
+        setIsAdmin(body.role === 'owner' || body.role === 'pastor' || body.role === 'collaborator');
         setIsOwner(body.role === 'owner');
         setAccessCode('');
         setAccessState(window.location.hash.includes('type=recovery') ? 'recovery' : 'allowed');

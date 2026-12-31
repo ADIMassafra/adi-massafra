@@ -52,7 +52,7 @@ export default async function handler(req, res) {
     if (action === "sync-collaborators") {
       const auth = await requireUser(req);
       if (auth.error) return res.status(auth.status).json({ error: "Accesso non autorizzato" });
-      if (!auth.isOwner) return res.status(403).json({ error: "Solo il proprietario può sincronizzare i collaboratori." });
+      if (!auth.isOwner) return res.status(403).json({ error: "Solo Ezio può sincronizzare i collaboratori." });
       if (!Array.isArray(emails)) return res.status(400).json({ error: "Elenco collaboratori non valido" });
       const result = await syncAuthorizedCollaborators(emails);
       return res.status(200).json({ ok: true, removedUnauthorized: result.removedUnauthorized });

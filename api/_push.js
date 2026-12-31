@@ -108,7 +108,7 @@ export async function registerPushSubscription({ endpoint, email, role, deviceHa
     // per un collaboratore questo aggiorna anche l'elenco usato
     // all'invio. La revoca fatta dall'app del proprietario lo
     // risincronizza subito e cancella le sue iscrizioni.
-    if (role === "collaborator" && !registry.collaborators.includes(clean)) {
+    if ((role === "collaborator" || role === "pastor") && !registry.collaborators.includes(clean)) {
       registry.collaborators.push(clean);
     }
     return { value: true };
@@ -141,7 +141,7 @@ export async function removePushForEmail(rawEmail) {
   const keys = Object.entries(registry.subscriptions)
     .filter(([, entry]) => cleanEmail(entry?.email) === email)
     .map(([key]) => key);
-  if (!keys.length) return { removed: 0 };
+  if (!keys.length && !registry.collaborators.includes(email)) return { removed: 0 };
   const { data: subs, error } = await sb.from("push_subscriptions").select("id,endpoint");
   if (error) throw error;
   const ids = (subs || [])
@@ -159,6 +159,13 @@ export async function removePushForEmail(rawEmail) {
         changed = true;
       }
     }
+    // Chi è stato rimosso o retrocesso a membro esce anche
+    // dall'elenco collaboratori usato all'invio: niente più push
+    // da collaboratore/pastore, subito.
+    if (next.collaborators.includes(email)) {
+      next.collaborators = next.collaborators.filter((value) => value !== email);
+      changed = true;
+    }
     return changed ? { value: true } : { skipWrite: true, value: true };
   });
   return { removed: ids.length };
@@ -169,7 +176,7 @@ export function isAuthorizedPushEntry(entry, readers, collaborators) {
   const email = cleanEmail(entry.email);
   if (!email) return false;
   if (entry.role === "owner") return email === OWNER_EMAIL;
-  if (entry.role === "collaborator") {
+  if (entry.role === "collaborator" || entry.role === "pastor") {
     return (collaborators || []).map(cleanEmail).includes(email);
   }
   if (entry.role === "reader") {
@@ -189,6 +196,23 @@ async function readReaders(sb) {
   return data?.seen?.readers && typeof data.seen.readers === "object" ? data.seen.readers : {};
 }
 
+// Ruoli gerarchia (Pastore/Collaboratore) e revoche, salvati dal
+// server nello stesso stato lettori (push_state id=6, Supabase):
+// servono qui per non inviare push a chi è stato rimosso o
+// retrocesso, anche se il registro push fosse rimasto indietro.
+async function readRoleState(sb) {
+  const { data, error } = await sb
+    .from("push_state")
+    .select("seen")
+    .eq("id", READERS_STATE_ID)
+    .maybeSingle();
+  if (error) throw error;
+  const roles = data?.seen?.roles && typeof data.seen.roles === "object" ? data.seen.roles : {};
+  const revokedAdmins = Array.isArray(data?.seen?.revokedAdmins)
+    ? data.seen.revokedAdmins.map(cleanEmail).filter(Boolean) : [];
+  return { roles, revokedAdmins };
+}
+
 // Cancella davvero dal database ogni iscrizione che non risulta
 // collegata a un lettore/collaboratore attualmente autorizzato.
 // Comprende le vecchie iscrizioni create prima dell'accesso lettori:
@@ -196,11 +220,19 @@ async function readReaders(sb) {
 // nulla; chi è autorizzato si ricollega riaprendo l'app.
 export async function cleanupUnauthorizedPush() {
   const sb = adminClient();
-  const [{ data: subs, error }, { registry }, readers] = await Promise.all([
+  const [{ data: subs, error }, { registry }, readers, roleState] = await Promise.all([
     sb.from("push_subscriptions").select("id,endpoint,keys"),
     readPushRegistry(sb),
     readReaders(sb),
+    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [] })),
   ]);
+  // Collaboratori effettivi: elenco sincronizzato + ruoli salvati
+  // dal server, meno chi è stato rimosso/retrocesso.
+  const effectiveCollaborators = [...new Set([
+    ...registry.collaborators,
+    ...Object.keys(roleState.roles).map(cleanEmail),
+  ])].filter((email) => email && email !== OWNER_EMAIL
+    && (roleState.roles[email] || !roleState.revokedAdmins.includes(email)));
   if (error) throw error;
 
   const authorized = [];
@@ -212,7 +244,9 @@ export async function cleanupUnauthorizedPush() {
     const key = pushEndpointKey(sub.endpoint);
     liveKeys.add(key);
     const entry = registry.subscriptions[key];
-    if (isAuthorizedPushEntry(entry, readers, registry.collaborators)) {
+    if (isAuthorizedPushEntry(entry, readers, effectiveCollaborators)
+      && !(entry?.role !== "reader" && roleState.revokedAdmins.includes(cleanEmail(entry?.email))
+        && !roleState.roles[cleanEmail(entry?.email)])) {
       authorized.push({ ...sub, entry });
     } else {
       unauthorizedIds.push(sub.id);
@@ -253,8 +287,24 @@ export async function cleanupUnauthorizedPush() {
 }
 
 export async function syncAuthorizedCollaborators(emails) {
-  const collaborators = [...new Set((emails || []).map(cleanEmail).filter(Boolean))]
-    .filter((email) => email !== OWNER_EMAIL);
+  // L'elenco che arriva dal proprietario è quello di admin_users:
+  // va unito ai ruoli assegnati dal server (Pastore e collaboratori
+  // assegnati dal Pastore non stanno in admin_users), altrimenti la
+  // sincronizzazione li cancellerebbe dalle notifiche. Chi è stato
+  // rimosso/retrocesso resta fuori anche se admin_users lo contiene
+  // ancora.
+  const sb = adminClient();
+  const [{ registry }, roleState] = await Promise.all([
+    readPushRegistry(sb),
+    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [] })),
+  ]);
+  const collaborators = [...new Set([
+    ...(emails || []).map(cleanEmail),
+    ...registry.collaborators,
+    ...Object.keys(roleState.roles).map(cleanEmail),
+  ].filter(Boolean))]
+    .filter((email) => email !== OWNER_EMAIL
+      && (roleState.roles[email] || !roleState.revokedAdmins.includes(email)));
   await updatePushRegistry((registry) => {
     registry.collaborators = collaborators;
     return { value: true };
@@ -290,19 +340,45 @@ async function sendToSubscriptions(payload, subs, total, removedUnauthorized) {
   return { sent, removed, removedUnauthorized, total, authorized: subs.length, errors };
 }
 
+// Assegnazione ruolo Pastore/Collaboratore: le iscrizioni push già
+// esistenti di quella persona passano subito al nuovo ruolo (così
+// riceve anche le richieste in attesa senza dover riaprire l'app) e
+// l'email entra nell'elenco collaboratori usato all'invio.
+export async function setPushRoleForEmail(rawEmail, role) {
+  const email = cleanEmail(rawEmail);
+  if (!email || email === OWNER_EMAIL) return { updated: 0 };
+  let updated = 0;
+  await updatePushRegistry((registry) => {
+    let changed = false;
+    for (const entry of Object.values(registry.subscriptions)) {
+      if (cleanEmail(entry?.email) === email && entry.role !== role) {
+        entry.role = role;
+        changed = true;
+        updated += 1;
+      }
+    }
+    if (!registry.collaborators.includes(email)) {
+      registry.collaborators.push(email);
+      changed = true;
+    }
+    return changed ? { value: true } : { skipWrite: true, value: true };
+  });
+  return { updated };
+}
+
 export async function sendToAll(payload) {
   const { authorized: subs, total, removedUnauthorized } = await cleanupUnauthorizedPush();
   return sendToSubscriptions(payload, subs, total, removedUnauthorized);
 }
 
-// Nuova richiesta membro: parte verso proprietario e collaboratori
+// Nuova richiesta membro: parte verso Ezio, Pastore e collaboratori
 // attualmente autorizzati (cleanupUnauthorizedPush ha già tolto chi
 // è stato revocato), mai a membri/lettori o non autorizzati.
 export async function sendToOwnerAndCollaborators(payload) {
   const { authorized, total, removedUnauthorized } = await cleanupUnauthorizedPush();
   const subs = authorized.filter((sub) =>
     (sub.entry?.role === "owner" && cleanEmail(sub.entry?.email) === OWNER_EMAIL) ||
-    sub.entry?.role === "collaborator");
+    sub.entry?.role === "collaborator" || sub.entry?.role === "pastor");
   return sendToSubscriptions(payload, subs, total, removedUnauthorized);
 }
 

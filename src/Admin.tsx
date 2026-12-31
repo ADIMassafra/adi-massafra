@@ -13,12 +13,15 @@ const OWNER_EMAIL = 'ezio91282@gmail.com';
 // Nome mostrato nella lista Membri autorizzati: solo nome e cognome;
 // l'email compare solo per chi non ha ancora nome/cognome salvati
 // (es. autorizzato a mano), così resta riconoscibile e toccabile.
+// Ezio compare sempre come "Ezio Pignatelli", senza etichette.
 export function memberDisplayName(m: { email: string; nome?: string | null; cognome?: string | null; role?: string }): string {
+  if (m.role === 'owner' || m.email.toLowerCase() === OWNER_EMAIL) return 'Ezio Pignatelli';
   const name = [m.nome, m.cognome].filter(Boolean).join(' ').trim();
   if (name) return name;
-  return m.role === 'owner' ? 'Proprietario' : m.email;
+  return m.email;
 }
 export function memberInitials(m: { email: string; nome?: string | null; cognome?: string | null; role?: string }): string {
+  if (m.role === 'owner' || m.email.toLowerCase() === OWNER_EMAIL) return 'EP';
   const parts = [m.nome, m.cognome].filter(Boolean) as string[];
   if (parts.length) return parts.map((p) => p.trim().charAt(0).toUpperCase()).join('').slice(0, 2);
   return memberDisplayName(m).charAt(0).toUpperCase();
@@ -159,11 +162,15 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   type Lettore = { email: string; nome?: string | null; cognome?: string | null; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
   const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
-  // Elenco unico Membri autorizzati: lettori + collaboratori +
-  // proprietario. Nella lista solo nome e cognome (scudo dorato per
-  // i collaboratori); email e pulsanti nella scheda del membro.
+  // Elenco unico Membri autorizzati con gerarchia: Ezio > Pastore >
+  // Collaboratori > Membri. Nella lista solo nome e cognome (✝ per
+  // il Pastore, scudo dorato per i collaboratori); email, pulsanti
+  // e ruoli nella scheda del membro.
   type Membro = { email: string; nome?: string | null; cognome?: string | null;
-    role: 'reader' | 'collaborator' | 'owner'; deviceRegistered: boolean };
+    role: 'reader' | 'collaborator' | 'pastor' | 'owner'; deviceRegistered: boolean };
+  // Ruolo di chi sta guardando, deciso dal server: decide quali
+  // pulsanti di ruolo e rimozione si vedono nella scheda.
+  const [actorRole, setActorRole] = useState<'owner' | 'pastor' | 'collaborator' | null>(null);
   const [membri, setMembri] = useState<Membro[]>([]);
   const [membroAperto, setMembroAperto] = useState<string | null>(null);
   type Richiesta = { email: string; nome?: string | null; cognome?: string | null; status: 'pending'|'rejected'; requestedAt?: string | null };
@@ -232,16 +239,51 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     return () => clearTimeout(t);
   }, [msg]);
 
+  const readerAccessAction = useCallback(async (action: string, email?: string,
+    extra?: { role?: string; enabled?: boolean }) => {
+    if (!supabase) throw new Error('Supabase non configurato');
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session) throw new Error('Accedi di nuovo come responsabile, poi riprova.');
+    const res = await fetch('/api/reader-access', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ action, email, ...extra }),
+    });
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; emailSent?: boolean; readers?: Lettore[]; members?: Membro[]; requests?: Richiesta[]; profiles?: Record<string, { nome: string; cognome: string }>; actorRole?: 'owner' | 'pastor' | 'collaborator' };
+    if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
+    if (body.readers) setLettori(body.readers);
+    if (body.members) setMembri(body.members);
+    if (body.requests) setRichieste(body.requests);
+    if (body.profiles) setProfili(body.profiles);
+    if (body.actorRole) setActorRole(body.actorRole);
+    return body;
+  }, []);
+  const loadLettori = useCallback(async () => {
+    if (!isAdmin) return;
+    try { await readerAccessAction('list'); }
+    catch { setLettoriError('Elenco membri non caricato: riprova.'); }
+  }, [isAdmin, readerAccessAction]);
+  useEffect(() => { void loadLettori(); }, [loadLettori]);
+
   const refreshAuth = useCallback(async () => {
     if (!supabase) return;
     const { data } = await supabase.auth.getUser();
     setUser(data.user?.email ?? null);
     if (data.user?.email) {
-      const { data: rows } = await supabase.from('admin_users').select('email').eq('email', data.user.email);
-      setIsAdmin(Boolean(rows?.length));
-    } else setIsAdmin(false);
+      if (data.user.email.toLowerCase() === OWNER_EMAIL) {
+        setIsAdmin(true); setActorRole('owner');
+      } else {
+        // Il ruolo (Pastore/Collaboratore, anche storico) lo decide
+        // il server: se lo riconosce responsabile, la lista membri
+        // si carica e arriva anche il suo ruolo nella gerarchia.
+        // Una vecchia riga admin_users di chi è stato rimosso o
+        // retrocesso non basta più per entrare in Impostazioni.
+        try { await readerAccessAction('list'); setIsAdmin(true); }
+        catch { setIsAdmin(false); setActorRole(null); }
+      }
+    } else { setIsAdmin(false); setActorRole(null); }
     setAuthChecked(true);
-  }, []);
+  }, [readerAccessAction]);
   useEffect(() => { void refreshAuth(); }, [refreshAuth]);
   useEffect(() => {
     if (!supabase) return;
@@ -299,8 +341,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     if (error) { setCollabError('Elenco collaboratori non caricato: riprova.'); return; }
     const emails = (data ?? []).map((r: { email: string }) => r.email);
     setCollaboratori(emails);
-    // Sincronizza l'elenco usato per le notifiche push: chi è stato
-    // revocato perde subito anche le notifiche sui suoi dispositivi.
+    // Sincronizza l'elenco usato per le notifiche push: il server
+    // lo unisce ai ruoli Pastore/Collaboratore assegnati dalla
+    // scheda e toglie chi è stato rimosso o retrocesso.
     try {
       const { data: { session } } = await supabase.auth.getSession();
       if (session) {
@@ -314,36 +357,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }, [isOwner]);
   useEffect(() => { void loadCollaboratori(); }, [loadCollaboratori]);
 
-  const readerAccessAction = useCallback(async (action: string, email?: string) => {
-    if (!supabase) throw new Error('Supabase non configurato');
-    const { data: { session } } = await supabase.auth.getSession();
-    if (!session) throw new Error('Accedi di nuovo come responsabile, poi riprova.');
-    const res = await fetch('/api/reader-access', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-      body: JSON.stringify({ action, email }),
-    });
-    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; emailSent?: boolean; readers?: Lettore[]; members?: Membro[]; requests?: Richiesta[]; profiles?: Record<string, { nome: string; cognome: string }> };
-    if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
-    if (body.readers) setLettori(body.readers);
-    if (body.members) setMembri(body.members);
-    if (body.requests) setRichieste(body.requests);
-    if (body.profiles) setProfili(body.profiles);
-    return body;
-  }, []);
-  const loadLettori = useCallback(async () => {
-    if (!isAdmin) return;
-    try { await readerAccessAction('list'); }
-    catch { setLettoriError('Elenco membri non caricato: riprova.'); }
-  }, [isAdmin, readerAccessAction]);
-  useEffect(() => { void loadLettori(); }, [loadLettori]);
-
-  // Revoca collaboratore: stessa azione dalla sezione Collaboratori
-  // autorizzati e dalla scheda membro (solo proprietario).
+  // Revoca collaboratore dalla sezione Collaboratori autorizzati
+  // (solo Ezio): toglie il ruolo Collaboratore dal server, la
+  // persona resta membro. La riga admin_users si toglie anche, per
+  // tenere allineato l'elenco storico.
   const revocaCollaboratore = async (em: string): Promise<'ok' | 'cancelled' | 'error'> => {
-    if (!confirm(`Revocare l’autorizzazione a ${em}? Non potrà più entrare come collaboratore.`)) return 'cancelled';
-    const { error } = await supabase!.from('admin_users').delete().eq('email', em);
-    if (error) return 'error';
+    if (!confirm(`Revocare l’autorizzazione a ${em}? Resta membro, ma non potrà più entrare come collaboratore.`)) return 'cancelled';
+    try {
+      await readerAccessAction('set-role', em, { role: 'collaborator', enabled: false });
+    } catch { return 'error'; }
+    await supabase!.from('admin_users').delete().eq('email', em);
     await loadCollaboratori();
     await loadLettori();
     return 'ok';
@@ -406,8 +429,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   if (!isAdmin) {
     return (
       <main className="section admin">
-        <section className="admin-card"><p className="admin-desc">Sei collegato come {user}, ma questa email non è tra gli amministratori.
-          Aggiungila nella tabella admin_users di Supabase (vedi README).</p></section>
+        <section className="admin-card"><p className="admin-desc">Sei collegato come {user}, ma questa email non è tra i responsabili.
+          Ezio o il Pastore possono assegnarti il ruolo Collaboratore dalla tua scheda in Membri autorizzati.</p></section>
         <section className="admin-card"><h3>Cambia password</h3>{passwordForm}</section>
         <button className="admin-exit" onClick={async () => { await supabase!.auth.signOut(); void refreshAuth(); }}>Esci</button>
       </main>
@@ -425,6 +448,41 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const membroSel = membroAperto
     ? membriVisibili.find((m) => m.email.toLowerCase() === membroAperto.toLowerCase()) ?? null
     : null;
+  // Gerarchia nella scheda: Ezio vede Pastore + Collaboratore, il
+  // Pastore solo Collaboratore, i collaboratori nessun pulsante di
+  // ruolo. Il server applica le stesse regole anche fuori dall'app.
+  const effectiveActor: 'owner' | 'pastor' | 'collaborator' =
+    isOwner ? 'owner' : actorRole ?? 'collaborator';
+  const actorRank = effectiveActor === 'owner' ? 4 : effectiveActor === 'pastor' ? 3 : 2;
+  const targetRank = (role: Membro['role']) =>
+    role === 'owner' ? 4 : role === 'pastor' ? 3 : role === 'collaborator' ? 2 : 1;
+  const toggleRole = async (membro: Membro, role: 'pastor' | 'collaborator', enabled: boolean) => {
+    const name = memberDisplayName(membro);
+    const question = role === 'pastor'
+      ? enabled
+        ? `Assegnare ${name} come Pastore? Avrà gli stessi permessi dei collaboratori e potrà assegnare o togliere il ruolo Collaboratore e rimuovere collaboratori e membri.`
+        : `Togliere il ruolo Pastore a ${name}? Resta collaboratore.`
+      : enabled
+        ? `Assegnare ${name} come collaboratore? Potrà modificare i contenuti, gestire membri e iscritti ed entrare da più dispositivi.`
+        : `Togliere il ruolo Collaboratore a ${name}? Resta membro, su un solo dispositivo.`;
+    if (!confirm(question)) return;
+    setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+    try {
+      await readerAccessAction('set-role', membro.email, { role, enabled });
+      // Allinea anche l'elenco storico admin_users quando tocca a
+      // Ezio (il Pastore non può scriverci: vale il ruolo sul server).
+      if (isOwner) {
+        if (enabled) await supabase!.from('admin_users').insert({ email: membro.email });
+        else if (role === 'collaborator') await supabase!.from('admin_users').delete().eq('email', membro.email);
+        void loadCollaboratori();
+      }
+      setLettoriMsg(role === 'pastor'
+        ? enabled ? `${name} è ora Pastore.` : `${name} non è più Pastore: resta collaboratore.`
+        : enabled ? `${name} è ora collaboratore.` : `${name} non è più collaboratore: resta membro.`);
+    } catch (e) {
+      setLettoriError(e instanceof Error ? e.message : 'Cambio ruolo non riuscito: riprova.');
+    } finally { setLettoriBusy(false); }
+  };
   const items = (contents[section.id as keyof Contents] as unknown as Record<string, unknown>[]) ?? [];
   const save = async () => {
     if (!editing) return;
@@ -541,10 +599,14 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           <div className="member-detail">
             <span className="member-avatar large" aria-hidden>{memberInitials(membroSel)}</span>
             <strong className="member-detail-name">{memberDisplayName(membroSel)}</strong>
-            {membroSel.role !== 'reader' && (
+            {membroSel.role === 'pastor' && (
+              <span className="member-role-pill pastor">
+                <span aria-hidden>✝</span> Pastore
+              </span>
+            )}
+            {membroSel.role === 'collaborator' && (
               <span className="member-role-pill">
-                <ShieldCheck size={17} aria-hidden />
-                {membroSel.role === 'owner' ? 'Proprietario' : 'Collaboratore'}
+                <ShieldCheck size={17} aria-hidden /> Collaboratore
               </span>
             )}
             <span className="member-email-label">Email</span>
@@ -566,25 +628,16 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
             <button type="button" className="member-action danger"
               disabled={lettoriBusy || membroSel.role === 'owner'
-                || (membroSel.role === 'collaborator' && !isOwner)}
+                || actorRank <= targetRank(membroSel.role)}
               onClick={async () => {
-                if (membroSel.role === 'collaborator') {
-                  // Solo il proprietario revoca un collaboratore,
-                  // come da Collaboratori autorizzati.
-                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
-                  try {
-                    const esito = await revocaCollaboratore(membroSel.email);
-                    if (esito === 'ok') {
-                      setMembroAperto(null);
-                      setLettoriMsg(`Autorizzazione revocata a ${membroSel.email}.`);
-                    } else if (esito === 'error') setLettoriError('Revoca non riuscita: riprova.');
-                  } finally { setLettoriBusy(false); }
-                  return;
-                }
-                if (!confirm(`Rimuovere ${membroSel.email} dai membri autorizzati? Non potrà più entrare nell’app.`)) return;
+                if (!confirm(`Rimuovere ${memberDisplayName(membroSel)} (${membroSel.email}) dai membri autorizzati? Perde subito l’accesso all’app e le notifiche.`)) return;
                 setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
                 try {
                   await readerAccessAction('remove', membroSel.email);
+                  if (isOwner) {
+                    await supabase!.from('admin_users').delete().eq('email', membroSel.email);
+                    void loadCollaboratori();
+                  }
                   setMembroAperto(null);
                   setLettoriMsg(`${membroSel.email} rimosso dai membri autorizzati.`);
                 } catch (e) {
@@ -592,14 +645,39 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 } finally { setLettoriBusy(false); }
               }}><Trash2 size={16} aria-hidden /> Rimuovi</button>
           </div>
+          {membroSel.role !== 'owner' && effectiveActor !== 'collaborator' && (
+            <div className="member-role-actions" aria-label="Ruoli">
+              {effectiveActor === 'owner' && (
+                <button type="button"
+                  className={`member-role-toggle pastor${membroSel.role === 'pastor' ? ' active' : ''}`}
+                  aria-pressed={membroSel.role === 'pastor'}
+                  disabled={lettoriBusy}
+                  onClick={() => void toggleRole(membroSel, 'pastor', membroSel.role !== 'pastor')}>
+                  <span aria-hidden>✝</span> Pastore
+                  {membroSel.role === 'pastor' && <Check size={16} aria-hidden />}
+                </button>
+              )}
+              <button type="button"
+                className={`member-role-toggle${membroSel.role === 'collaborator' || membroSel.role === 'pastor' ? ' active' : ''}`}
+                aria-pressed={membroSel.role === 'collaborator' || membroSel.role === 'pastor'}
+                disabled={lettoriBusy || membroSel.role === 'pastor'}
+                title={membroSel.role === 'pastor' ? 'Il Pastore è collaboratore in automatico' : undefined}
+                onClick={() => void toggleRole(membroSel, 'collaborator', membroSel.role === 'reader')}>
+                <ShieldCheck size={17} aria-hidden /> Collaboratore
+                {(membroSel.role === 'collaborator' || membroSel.role === 'pastor') && <Check size={16} aria-hidden />}
+              </button>
+            </div>
+          )}
           <p className="member-note">
             {membroSel.role === 'owner'
-              ? 'È il proprietario: da qui non si può rimuovere né resettare.'
-              : membroSel.role === 'collaborator'
-                ? isOwner
-                  ? 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Con Rimuovi gli revochi l’autorizzazione da collaboratore.'
-                  : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo può rimuovere solo il proprietario.'
-                : 'Da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'}
+              ? 'Da qui non si può rimuovere né resettare.'
+              : membroSel.role === 'pastor'
+                ? 'È il Pastore: ha gli stessi permessi dei collaboratori, può assegnare o togliere il ruolo Collaboratore e rimuovere collaboratori e membri. Entra da più dispositivi, quindi Reset dispositivo non serve.'
+                : membroSel.role === 'collaborator'
+                  ? actorRank > targetRank(membroSel.role)
+                    ? 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Con Rimuovi perde subito accesso e notifiche.'
+                    : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo possono rimuovere solo Ezio e il Pastore.'
+                  : 'Da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'}
           </p>
         </section>
       )}
@@ -653,7 +731,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           </>}
           <div className="member-legend">
             <span className="member-legend-left">
-              <ShieldCheck size={20} aria-hidden /> = collaboratore
+              <span className="member-legend-item"><span className="member-pastor-cross" aria-hidden>✝</span> = Pastore</span>
+              <span className="member-legend-item"><ShieldCheck size={20} aria-hidden /> = collaboratore</span>
             </span>
             <span className="member-count">
               {membriVisibili.length === 1 ? '1 membro' : `${membriVisibili.length} membri`}
@@ -663,15 +742,18 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           <div className="member-list">
             {membriVisibili.map((membro) => (
               <button key={membro.email} type="button" className="member-row"
-                aria-label={membro.role === 'owner'
-                  ? `${memberDisplayName(membro)}, proprietario`
+                aria-label={membro.role === 'pastor'
+                  ? `${memberDisplayName(membro)}, Pastore`
                   : membro.role === 'collaborator'
                     ? `${memberDisplayName(membro)}, collaboratore`
                     : memberDisplayName(membro)}
                 onClick={() => { setLettoriMsg(''); setLettoriError(''); setMembroAperto(membro.email); }}>
                 <span className="member-avatar" aria-hidden>{memberInitials(membro)}</span>
                 <span className="member-row-name">{memberDisplayName(membro)}</span>
-                {membro.role !== 'reader' && (
+                {membro.role === 'pastor' && (
+                  <span className="member-shield pastor" aria-hidden>✝</span>
+                )}
+                {membro.role === 'collaborator' && (
                   <span className="member-shield" aria-hidden><ShieldCheck size={19} /></span>
                 )}
                 <ChevronRight className="member-chevron" size={20} aria-hidden />
@@ -703,7 +785,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       {view === 'collaboratori' && isOwner && (
         <section className="admin-card">
           <h3>Collaboratori autorizzati</h3>
-          <p className="admin-desc">Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori. Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email e sceglie la sua password.</p>
+          <p className="admin-desc">Sezione solo per te, Ezio: qui autorizzi o revochi i collaboratori. Il Pastore si assegna dalla scheda in Membri autorizzati, e anche il Pastore può assegnare o togliere il ruolo Collaboratore dalle schede. Dopo l’autorizzazione, il collaboratore fa il primo accesso con la sua email e sceglie la sua password.</p>
           <div className="form">
             <label>Email del collaboratore
               <input type="email" value={nuovaEmail} onChange={(e) => setNuovaEmail(e.target.value)}
@@ -714,38 +796,41 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               const em = nuovaEmail.trim().toLowerCase();
               setCollabMsg(''); setCollabError('');
               if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { setCollabError('Scrivi un’email valida.'); return; }
-              if (collaboratori.some((c) => c.toLowerCase() === em)) { setCollabError('Questa email è già autorizzata.'); return; }
-              const { error } = await supabase!.from('admin_users').insert({ email: em });
-              if (error) { setCollabError('Autorizzazione non riuscita: riprova.'); return; }
+              if (membriVisibili.some((m) => m.email.toLowerCase() === em
+                && (m.role === 'collaborator' || m.role === 'pastor'))) {
+                setCollabError('Questa email è già autorizzata.'); return;
+              }
+              try {
+                await readerAccessAction('set-role', em, { role: 'collaborator', enabled: true });
+              } catch (e) {
+                setCollabError(e instanceof Error ? e.message : 'Autorizzazione non riuscita: riprova.');
+                return;
+              }
+              await supabase!.from('admin_users').insert({ email: em });
               setNuovaEmail(''); setCollabMsg(`${em} è ora autorizzato come collaboratore.`);
               void loadCollaboratori(); void loadLettori();
             }}>Autorizza collaboratore</button>
           </div>
-          {collaboratori.map((em) => {
-            const profilo = profili[em.toLowerCase()];
-            return (
-            <div key={em} className="card">
-              {profilo
-                ? <><strong className="person-name">{profilo.nome} {profilo.cognome}</strong>
-                    <p className="person-email">{em}{em.toLowerCase() === OWNER_EMAIL ? ' — proprietario' : ''}</p></>
-                : <strong>{em}</strong>}
-              {em.toLowerCase() === OWNER_EMAIL
-                ? (profilo ? null : <span> — proprietario</span>)
+          {membriVisibili.filter((m) => m.role === 'pastor' || m.role === 'collaborator').map((m) => (
+            <div key={m.email} className="card">
+              <strong className="person-name">
+                {m.role === 'pastor' ? '✝ ' : ''}{memberDisplayName(m)}
+              </strong>
+              <p className="person-email">{m.email}{m.role === 'pastor' ? ' — Pastore' : ''}</p>
+              {m.role === 'pastor'
+                ? <p className="admin-desc">Il ruolo Pastore si toglie dalla sua scheda in Membri autorizzati.</p>
                 : (
                   <div className="contact-actions">
                     <button onClick={async () => {
-                      if (!confirm(`Revocare l’autorizzazione a ${em}? Non potrà più entrare come collaboratore.`)) return;
                       setCollabMsg(''); setCollabError('');
-                      const { error } = await supabase!.from('admin_users').delete().eq('email', em);
-                      if (error) { setCollabError('Revoca non riuscita: riprova.'); return; }
-                      setCollabMsg(`Autorizzazione revocata a ${em}.`);
-                      void loadCollaboratori(); void loadLettori();
+                      const esito = await revocaCollaboratore(m.email);
+                      if (esito === 'ok') setCollabMsg(`Autorizzazione revocata a ${m.email}: resta membro.`);
+                      else if (esito === 'error') setCollabError('Revoca non riuscita: riprova.');
                     }}>Revoca</button>
                   </div>
                 )}
             </div>
-            );
-          })}
+          ))}
         </section>
       )}
       {view === 'iscritti' && <section className="iscritti-page">

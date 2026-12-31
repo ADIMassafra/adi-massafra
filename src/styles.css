@@ -732,13 +732,16 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
   .install-banner-btn{padding:.7rem 1rem}
 }
 
-/* Membri autorizzati (anteprima approvata da Ezio, 2026-12-31):
-   nella lista solo nome e cognome, scudo dorato accanto ai
-   collaboratori; toccando un nome si apre la scheda con email e
-   Copia email / Reset dispositivo / Rimuovi su un solo rigo. */
-.member-legend{display:flex;align-items:center;justify-content:space-between;gap:1rem;color:var(--dim)}
-.member-legend-left{display:inline-flex;align-items:center;gap:.45rem}
+/* Membri autorizzati con gerarchia (2026-12-31): nella lista solo
+   nome e cognome, ✝ accanto al Pastore, scudo dorato accanto ai
+   collaboratori; toccando un nome si apre la scheda con email,
+   Copia email / Reset dispositivo / Rimuovi su un solo rigo e,
+   secondo la gerarchia, i pulsanti di ruolo Pastore/Collaboratore. */
+.member-legend{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.5rem 1rem;color:var(--dim)}
+.member-legend-left{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.45rem 1.1rem}
+.member-legend-item{display:inline-flex;align-items:center;gap:.45rem}
 .member-legend-left svg{color:var(--accent)}
+.member-pastor-cross{color:var(--straordinario-card-border);font-size:1.25rem;line-height:1;font-weight:700}
 .member-count{color:var(--accent);font-weight:700;white-space:nowrap}
 .member-list{display:flex;flex-direction:column;gap:.7rem}
 .member-row{position:relative;display:flex;align-items:center;gap:.8rem;width:100%;min-width:0;
@@ -755,6 +758,8 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .member-shield{flex:0 0 auto;display:grid;place-items:center;width:2.45rem;height:2.45rem;border-radius:999px;
   background:color-mix(in srgb,var(--straordinario-bg) 55%,var(--surface));
   border:1px solid color-mix(in srgb,var(--accent) 65%,var(--border));color:var(--accent)}
+.member-shield.pastor{font-size:1.35rem;font-weight:700;color:var(--straordinario-card-border);
+  border-color:color-mix(in srgb,var(--straordinario-card-border) 55%,var(--border))}
 .member-chevron{flex:0 0 auto;color:var(--dim)}
 .member-note{margin:0;padding:.95rem 1rem;border-radius:1rem;line-height:1.5;color:var(--dim);
   background:color-mix(in srgb,var(--straordinario-bg) 45%,var(--surface));
@@ -785,6 +790,18 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .member-action.danger{color:var(--novita);border-color:color-mix(in srgb,var(--novita) 45%,var(--border));
   background:color-mix(in srgb,var(--novita) 7%,var(--surface))}
 .member-action:disabled{opacity:.45;cursor:default}
+.member-role-pill.pastor{color:var(--straordinario-card-border);
+  border-color:color-mix(in srgb,var(--straordinario-card-border) 55%,var(--border))}
+.member-role-actions{display:flex;flex-wrap:wrap;gap:.55rem}
+.member-role-toggle{flex:1 1 0;min-width:9rem;display:inline-flex;align-items:center;justify-content:center;gap:.45rem;
+  padding:.75rem .6rem;border-radius:999px;background:var(--surface);color:var(--dim);
+  border:1px solid var(--border);font-size:.95rem;font-weight:700;white-space:nowrap}
+.member-role-toggle.active{color:var(--accent);
+  border-color:color-mix(in srgb,var(--accent) 75%,var(--border));
+  background:color-mix(in srgb,var(--straordinario-bg) 55%,var(--surface))}
+.member-role-toggle.pastor.active{color:var(--straordinario-card-border);
+  border-color:color-mix(in srgb,var(--straordinario-card-border) 60%,var(--border))}
+.member-role-toggle:disabled{opacity:.55;cursor:default}
 @media(max-width:420px){
   .member-row{gap:.65rem;padding:.7rem .75rem}
   .member-avatar{width:2.6rem;height:2.6rem;font-size:.95rem}

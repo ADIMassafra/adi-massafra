@@ -108,7 +108,7 @@ export default async function handler(req, res) {
   // I contenuti delle sezioni restano modificabili dai collaboratori
   // dall'interno di ogni sezione, come prima.
   if (sezione === "immagine-social" && !auth.isOwner) {
-    return res.status(403).json({ ok: false, error: "Solo il proprietario può cambiare l’Immagine Social." });
+    return res.status(403).json({ ok: false, error: "Solo Ezio può cambiare l’Immagine Social." });
   }
   // Riordino Contatti/Social con le freccette, come nell'app Muse:
   // le due voci si scambiano i dati nel foglio condiviso, ma ogni
@@ -155,7 +155,7 @@ export default async function handler(req, res) {
       && Object.prototype.hasOwnProperty.call(dati, "trasposizione")) {
     if (!auth.isOwner) {
       if (Object.keys(dati).length === 1) {
-        return res.status(403).json({ ok: false, error: "Solo il proprietario può salvare la tonalità per tutti." });
+        return res.status(403).json({ ok: false, error: "Solo Ezio può salvare la tonalità per tutti." });
       }
       dati = { ...dati };
       delete dati.trasposizione;

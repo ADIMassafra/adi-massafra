@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "crypto";
-import { adminClient, sendToOwnerAndCollaborators } from "./_push.js";
+import { adminClient, removePushForEmail, sendToOwnerAndCollaborators, setPushRoleForEmail } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
@@ -11,6 +11,60 @@ const STATE_ID = 6;
 
 const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
+
+// ---------------------------------------------------------------------
+// Gerarchia approvata (2026-12-31), solo app esterna:
+//   Ezio Pignatelli (owner) > Pastore > Collaboratori > Membri.
+// Il ruolo Pastore/Collaboratore assegnato dalla scheda membro sta
+// sul server in Supabase, nello stato lettori (push_state id=6,
+// campo "roles"), così sopravvive a riaperture e aggiornamenti
+// dell'app senza SQL da eseguire a mano. I collaboratori storici
+// stanno anche in admin_users (e nel registro push): valgono finché
+// non vengono rimossi o retrocessi dalla scheda, momento in cui
+// l'email finisce in "revokedAdmins" e la vecchia riga admin_users
+// non la fa più rientrare come collaboratore.
+// ---------------------------------------------------------------------
+export const OWNER_NAME = { nome: "Ezio", cognome: "Pignatelli" };
+export const memberRank = (role) =>
+  role === "owner" ? 4 : role === "pastor" ? 3 : role === "collaborator" ? 2 : role === "reader" ? 1 : 0;
+
+// Ruolo da responsabile effettivo (owner/pastor/collaborator) o null
+// se la persona è un semplice membro o non è autorizzata.
+export function effectiveAdminRole(email, { roles = {}, revokedAdmins = [], legacyCollaborators = [] } = {}) {
+  const clean = cleanEmail(email);
+  if (!clean) return null;
+  if (clean === OWNER_EMAIL) return "owner";
+  if (roles[clean] === "pastor" || roles[clean] === "collaborator") return roles[clean];
+  if ((revokedAdmins || []).map(cleanEmail).includes(clean)) return null;
+  if ((legacyCollaborators || []).map(cleanEmail).includes(clean)) return "collaborator";
+  return null;
+}
+
+// Chi può assegnare/togliere un ruolo dalla scheda membro.
+// - Pastore: solo Ezio, mai su se stesso.
+// - Collaboratore: Ezio e il Pastore. A un Pastore non si toglie il
+//   Collaboratore (lo è in automatico): prima si toglie il Pastore,
+//   e resta Collaboratore.
+// - I collaboratori non vedono né possono usare pulsanti di ruolo.
+export function canSetRole(actorRole, targetRole, role, enabled) {
+  if (!targetRole || targetRole === "owner") return false;
+  if (role === "pastor") return actorRole === "owner";
+  if (role === "collaborator") {
+    if (actorRole !== "owner" && actorRole !== "pastor") return false;
+    if (!enabled && targetRole === "pastor") return false;
+    return true;
+  }
+  return false;
+}
+
+// Rimozione completa (Rimuovi): solo chi sta sopra nella gerarchia.
+// Ezio rimuove tutti; il Pastore collaboratori e membri (non Ezio,
+// non un altro Pastore); i collaboratori solo i membri. Ezio non si
+// rimuove mai, e nessuno rimuove se stesso.
+export function canRemoveMember(actorRole, targetRole) {
+  if (!targetRole || targetRole === "owner") return false;
+  return memberRank(actorRole) > memberRank(targetRole) && memberRank(actorRole) >= 2;
+}
 
 // Nome e cognome scritti al primo accesso: li vede solo il
 // proprietario e collaboratori, negli elenchi Membri/Collaboratori autorizzati.
@@ -46,29 +100,58 @@ export async function requireUser(req) {
   return { email, token, isOwner: email === OWNER_EMAIL, profile: profileFromMetadata(user) };
 }
 
-export async function isCollaborator(email, token) {
-  if (email === OWNER_EMAIL) return true;
-  // La chiave server (service_role) non ha il permesso di leggere
-  // admin_users in questo progetto Supabase: interrogandola da lì
-  // l'operazione fallisce con "permission denied" e autorizzare un
-  // lettore dava "Accesso non verificato". Come in _auth.js, si
-  // interroga con la sessione dell'utente collegato: il
-  // proprietario vede tutto l'elenco, un collaboratore vede la
-  // propria riga, un lettore non vede niente.
+// Collaboratori storici: admin_users (con la sessione di chi chiama:
+// Ezio vede tutto l'elenco, un collaboratore solo la propria riga,
+// un membro niente) più l'elenco sincronizzato nel registro push
+// (id=7). La chiave server non può leggere admin_users in questo
+// progetto, per questo si interroga con la sessione dell'utente.
+async function legacyCollaboratorEmails(token) {
+  const emails = new Set();
+  const sb = adminClient();
+  const { data: pushState } = await sb.from("push_state").select("seen").eq("id", 7).maybeSingle();
+  const synced = Array.isArray(pushState?.seen?.collaborators) ? pushState.seen.collaborators : [];
+  for (const value of synced) { const e = cleanEmail(value); if (e) emails.add(e); }
   const anon = process.env.VITE_SUPABASE_ANON_KEY;
   if (token && anon) {
-    const r = await fetch(`${URL_SB}/rest/v1/admin_users?select=email`, {
-      headers: { apikey: anon, Authorization: `Bearer ${token}` },
-    });
-    if (r.ok) {
-      const rows = await r.json().catch(() => []);
-      return Array.isArray(rows) && rows.some((row) => cleanEmail(row.email) === email);
-    }
+    try {
+      const r = await fetch(`${URL_SB}/rest/v1/admin_users?select=email`, {
+        headers: { apikey: anon, Authorization: `Bearer ${token}` },
+      });
+      if (r.ok) {
+        const rows = await r.json().catch(() => []);
+        for (const row of Array.isArray(rows) ? rows : []) {
+          const e = cleanEmail(row?.email);
+          if (e) emails.add(e);
+        }
+      }
+    } catch { /* resta l'elenco sincronizzato nel registro push */ }
   }
+  return [...emails];
+}
+
+// Ruolo effettivo di chi chiama (owner/pastor/collaborator/reader),
+// deciso dal server: è questo che autorizza le azioni, non i
+// pulsanti mostrati nell'interfaccia.
+export async function actorRole(auth) {
+  if (!auth?.email) return null;
+  if (auth.isOwner || auth.email === OWNER_EMAIL) return "owner";
   const sb = adminClient();
-  const { data, error } = await sb.from("admin_users").select("email").limit(1000);
-  if (error) return false;
-  return (data || []).some((row) => cleanEmail(row.email) === email);
+  const [{ roles, revokedAdmins }, legacy] = await Promise.all([
+    readState(sb),
+    legacyCollaboratorEmails(auth.token),
+  ]);
+  return effectiveAdminRole(auth.email, { roles, revokedAdmins, legacyCollaborators: legacy }) || "reader";
+}
+
+export async function isCollaborator(email, token) {
+  const clean = cleanEmail(email);
+  if (clean === OWNER_EMAIL) return true;
+  const sb = adminClient();
+  const [{ roles, revokedAdmins }, legacy] = await Promise.all([
+    readState(sb),
+    legacyCollaboratorEmails(token),
+  ]);
+  return Boolean(effectiveAdminRole(clean, { roles, revokedAdmins, legacyCollaborators: legacy }));
 }
 
 async function readState(sb) {
@@ -78,7 +161,10 @@ async function readState(sb) {
   const profiles = data?.seen?.profiles && typeof data.seen.profiles === "object" ? data.seen.profiles : {};
   const requests = data?.seen?.requests && typeof data.seen.requests === "object" ? data.seen.requests : {};
   const readerWatch = data?.seen?.readerWatch && typeof data.seen.readerWatch === "object" ? data.seen.readerWatch : {};
-  return { readers, profiles, requests, readerWatch, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  const roles = data?.seen?.roles && typeof data.seen.roles === "object" ? data.seen.roles : {};
+  const revokedAdmins = Array.isArray(data?.seen?.revokedAdmins)
+    ? data.seen.revokedAdmins.map(cleanEmail).filter(Boolean) : [];
+  return { readers, profiles, requests, readerWatch, roles, revokedAdmins, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -93,17 +179,21 @@ async function updateState(mutator) {
     const profiles = structuredClone(state.profiles);
     const requests = structuredClone(state.requests);
     const readerWatch = structuredClone(state.readerWatch || {});
-    const result = mutator(readers, profiles, requests, readerWatch);
+    const roleState = {
+      roles: structuredClone(state.roles || {}),
+      revokedAdmins: [...(state.revokedAdmins || [])],
+    };
+    const result = mutator(readers, profiles, requests, readerWatch, roleState);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -154,8 +244,9 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(device)) {
     return { error: "dispositivo non riconosciuto", status: 400, code: "device" };
   }
-  if (await isCollaborator(auth.email, auth.token)) {
-    const role = auth.isOwner ? "owner" : "collaborator";
+  const adminRole = await actorRole(auth);
+  if (adminRole === "owner" || adminRole === "pastor" || adminRole === "collaborator") {
+    const role = adminRole;
     const outcome = await updateState((readers, profiles) => {
       const changed = applyProfile(readers, profiles, auth.email, auth.profile);
       const needsProfile = !auth.isOwner && !hasProfile(readers, profiles, auth.email);
@@ -167,8 +258,14 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return { ...auth, role };
   }
   const hash = deviceHash(auth.email, device);
-  const outcome = await updateState((readers, profiles, requests, readerWatch) => {
+  const outcome = await updateState((readers, profiles, requests, readerWatch, roleState) => {
     const record = readers[auth.email];
+    if (!record && roleState.revokedAdmins.includes(auth.email)) {
+      // Rimosso dalla scheda membro: niente accesso e nessuna nuova
+      // richiesta automatica riaprendo l'app. Rientra solo se Ezio
+      // o il Pastore lo riassegnano o lo riautorizzano a mano.
+      return { skipWrite: true, value: { ok: false, code: "rejected" } };
+    }
     if (!record) {
       const req = requests[auth.email];
       if (req?.status === "rejected") return { skipWrite: true, value: { ok: false, code: "rejected" } };
@@ -240,11 +337,11 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
 async function protectedEmail(email) {
   if (email === OWNER_EMAIL) return true;
   const sb = adminClient();
-  const [{ readers }, { data: pushState }] = await Promise.all([
+  const [{ readers, roles, revokedAdmins }, { data: pushState }] = await Promise.all([
     readState(sb),
     sb.from("push_state").select("seen").eq("id", 7).maybeSingle(),
   ]);
-  if (readers[email]) return true;
+  if (readers[email] || roles[email] || revokedAdmins.includes(email)) return true;
   const collaborators = Array.isArray(pushState?.seen?.collaborators)
     ? pushState.seen.collaborators : [];
   return collaborators.some((value) => cleanEmail(value) === email);
@@ -361,12 +458,16 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   if (!validName(cognome)) return { error: "Inserisci il cognome.", status: 400 };
   const auth = await requireUser(req);
   if (auth.error) return auth;
-  const collaborator = await isCollaborator(auth.email, auth.token);
+  const ownRole = await actorRole(auth);
+  const collaborator = ownRole === "owner" || ownRole === "pastor" || ownRole === "collaborator";
   const device = String(deviceId || "").trim();
   const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
-  const result = await updateState((readers, profiles, requests, readerWatch) => {
+  const result = await updateState((readers, profiles, requests, readerWatch, roleState) => {
     if (!collaborator) {
       const record = readers[auth.email];
+      if (!record && roleState.revokedAdmins.includes(auth.email)) {
+        return { skipWrite: true, value: { error: "Richiesta non autorizzata.", status: 403, code: "rejected", email: auth.email } };
+      }
       if (!record) {
         if (requests[auth.email]?.status === "rejected") {
           return { skipWrite: true, value: { error: "Richiesta non autorizzata.", status: 403, code: "rejected", email: auth.email } };
@@ -385,7 +486,7 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
       readers[auth.email] = record;
     }
     applyProfile(readers, profiles, auth.email, { nome, cognome });
-    return { value: { ok: true, email: auth.email, role: auth.isOwner ? "owner" : collaborator ? "collaborator" : "reader" } };
+    return { value: { ok: true, email: auth.email, role: collaborator ? ownRole : "reader" } };
   });
   if (result.newRequest) await notifyNewRequest(auth.email, nome, cognome);
   return result;
@@ -406,56 +507,64 @@ export async function listReaders() {
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
-// Elenco unico "Membri autorizzati" (anteprima approvata da Ezio,
-// 2026-12-31): lettori autorizzati + collaboratori + proprietario.
-// Nella lista si vedono solo nome e cognome; i collaboratori (e il
-// proprietario) hanno lo scudo dorato accanto al nome. Email e
-// pulsanti stanno nella scheda del singolo membro.
-export function mergeMembers(readers, collaboratorEmails, profiles = {}) {
+// Elenco unico "Membri autorizzati": membri + collaboratori +
+// Pastore + Ezio. Nella lista si vedono solo nome e cognome: ✝
+// accanto al Pastore, scudo dorato accanto ai collaboratori,
+// nessuna icona per i membri e nessuna etichetta accanto a Ezio
+// Pignatelli. Email e pulsanti stanno nella scheda del membro.
+export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles = {}, revokedAdmins = []) {
+  const revoked = new Set((revokedAdmins || []).map(cleanEmail));
   const byEmail = new Map();
-  for (const reader of readers || []) {
-    const email = cleanEmail(reader?.email);
-    if (!email) continue;
-    byEmail.set(email, {
-      email,
-      nome: cleanName(profiles[email]?.nome || reader.nome) || null,
-      cognome: cleanName(profiles[email]?.cognome || reader.cognome) || null,
-      role: "reader",
-      deviceRegistered: Boolean(reader.deviceRegistered),
-    });
-  }
-  for (const value of collaboratorEmails || []) {
-    const email = cleanEmail(value);
-    if (!email) continue;
+  const put = (email, role, deviceRegistered, fallback = {}) => {
     const cur = byEmail.get(email);
     byEmail.set(email, {
       email,
-      nome: cleanName(profiles[email]?.nome || cur?.nome) || null,
-      cognome: cleanName(profiles[email]?.cognome || cur?.cognome) || null,
-      // Collaboratori e proprietario entrano da più dispositivi:
-      // niente legame a un solo dispositivo, niente reset.
-      role: email === OWNER_EMAIL ? "owner" : "collaborator",
-      deviceRegistered: false,
+      nome: cleanName(profiles[email]?.nome || cur?.nome || fallback.nome) || null,
+      cognome: cleanName(profiles[email]?.cognome || cur?.cognome || fallback.cognome) || null,
+      role,
+      deviceRegistered,
     });
+  };
+  for (const reader of readers || []) {
+    const email = cleanEmail(reader?.email);
+    if (!email || email === OWNER_EMAIL) continue;
+    put(email, "reader", Boolean(reader.deviceRegistered), reader);
   }
-  if (!byEmail.has(OWNER_EMAIL)) {
-    byEmail.set(OWNER_EMAIL, {
-      email: OWNER_EMAIL,
-      nome: cleanName(profiles[OWNER_EMAIL]?.nome) || null,
-      cognome: cleanName(profiles[OWNER_EMAIL]?.cognome) || null,
-      role: "owner",
-      deviceRegistered: false,
-    });
+  for (const value of collaboratorEmails || []) {
+    const email = cleanEmail(value);
+    if (!email || email === OWNER_EMAIL) continue;
+    // Rimosso o retrocesso dalla scheda: la vecchia riga
+    // admin_users/registro push non lo rimette tra i collaboratori.
+    // Se è rimasto membro (retrocessione) resta nell'elenco come
+    // membro; se è stato rimosso del tutto sparisce.
+    if (revoked.has(email) && !roles[email]) continue;
+    // Pastore e collaboratori entrano da più dispositivi: niente
+    // legame a un solo dispositivo, niente reset.
+    put(email, roles[email] === "pastor" ? "pastor" : "collaborator", false);
   }
+  for (const [value, role] of Object.entries(roles || {})) {
+    const email = cleanEmail(value);
+    if (!email || email === OWNER_EMAIL) continue;
+    if (role !== "pastor" && role !== "collaborator") continue;
+    put(email, role, false);
+  }
+  // Ezio c'è sempre, con nome e cognome e senza etichetta.
+  byEmail.set(OWNER_EMAIL, {
+    email: OWNER_EMAIL,
+    nome: OWNER_NAME.nome,
+    cognome: OWNER_NAME.cognome,
+    role: "owner",
+    deviceRegistered: false,
+  });
   const display = (m) => [m.nome, m.cognome].filter(Boolean).join(" ") || m.email;
   return [...byEmail.values()].sort((a, b) => display(a).localeCompare(display(b), "it"));
 }
 
 export async function listMembers(auth) {
   const sb = adminClient();
-  const [{ readers, profiles }, { data: pushState }] = await Promise.all([
+  const [{ readers, profiles, roles, revokedAdmins }, legacy] = await Promise.all([
     readState(sb),
-    sb.from("push_state").select("seen").eq("id", 7).maybeSingle(),
+    legacyCollaboratorEmails(auth?.token),
   ]);
   const readerList = Object.entries(readers).map(([email, record]) => ({
     email,
@@ -469,28 +578,7 @@ export async function listMembers(auth) {
       profileMap[email] = { nome: cleanName(p.nome), cognome: cleanName(p.cognome) };
     }
   }
-  // Elenco collaboratori: con la sessione del proprietario
-  // admin_users restituisce tutte le righe (fonte autorevole, un
-  // collaboratore revocato sparisce subito); con la sessione di un
-  // collaboratore restituisce solo la sua riga, quindi si unisce
-  // l'elenco sincronizzato nel registro push (id=7), aggiornato dal
-  // proprietario a ogni apertura delle Impostazioni e a ogni revoca.
-  let collaboratorEmails = Array.isArray(pushState?.seen?.collaborators)
-    ? pushState.seen.collaborators : [];
-  const anon = process.env.VITE_SUPABASE_ANON_KEY;
-  if (auth?.token && anon) {
-    try {
-      const r = await fetch(`${URL_SB}/rest/v1/admin_users?select=email`, {
-        headers: { apikey: anon, Authorization: `Bearer ${auth.token}` },
-      });
-      if (r.ok) {
-        const rows = await r.json().catch(() => []);
-        const fromAdmin = (Array.isArray(rows) ? rows : []).map((row) => row.email).filter(Boolean);
-        collaboratorEmails = auth.isOwner ? fromAdmin : [...collaboratorEmails, ...fromAdmin];
-      }
-    } catch { /* resta l'elenco sincronizzato nel registro push */ }
-  }
-  return mergeMembers(readerList, [...collaboratorEmails, OWNER_EMAIL], profileMap);
+  return mergeMembers(readerList, legacy, profileMap, roles, revokedAdmins);
 }
 
 // Profili nome/cognome per l'elenco collaboratori del proprietario.
@@ -529,7 +617,7 @@ async function sendAccessEmail(email) {
 export async function approveReader(rawEmail, token) {
   const email = cleanEmail(rawEmail);
   if (!validEmail(email)) return { error:"Scrivi un’email valida.", status:400 };
-  if (await isCollaborator(email, token)) return { error:"Questa email è già proprietario o collaboratore.", status:409 };
+  if (await isCollaborator(email, token)) return { error:"Questa email è già Pastore o collaboratore.", status:409 };
   const result = await updateState((readers, profiles, requests) => {
     const q = requests[email];
     if (!q && !readers[email]) return { skipWrite:true, value:{ error:"Richiesta non trovata.", status:404 } };
@@ -554,7 +642,7 @@ export async function addReader(rawEmail, token) {
   const email = cleanEmail(rawEmail);
   if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
   if (await isCollaborator(email, token)) {
-    return { error: "Questa email è già proprietario o collaboratore: entra già nell’app.", status: 409 };
+    return { error: "Questa email è già Pastore o collaboratore: entra già nell’app.", status: 409 };
   }
   return updateReaders((readers) => {
     if (readers[email]) return { skipWrite: true, value: { error: "Questa email è già autorizzata come membro.", status: 409 } };
@@ -565,9 +653,9 @@ export async function addReader(rawEmail, token) {
 
 export async function resetReaderDevice(rawEmail) {
   const email = cleanEmail(rawEmail);
-  // Proprietario e collaboratori entrano da più dispositivi: il
-  // reset vale solo per i membri lettori (un solo dispositivo).
-  if (email === OWNER_EMAIL) return { error: "Il proprietario non si può resettare.", status: 409 };
+  // Ezio, Pastore e collaboratori entrano da più dispositivi: il
+  // reset vale solo per i membri (un solo dispositivo).
+  if (email === OWNER_EMAIL) return { error: "Ezio Pignatelli non si può resettare.", status: 409 };
   return updateReaders((readers) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
     readers[email].deviceHash = null;
@@ -577,14 +665,113 @@ export async function resetReaderDevice(rawEmail) {
 
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
-  if (email === OWNER_EMAIL) return { error: "Il proprietario non si può rimuovere.", status: 409 };
-  return updateReaders((readers, profiles, requests) => {
-    if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
+  if (email === OWNER_EMAIL) return { error: "Ezio Pignatelli non si può rimuovere.", status: 409 };
+  return updateReaders((readers, profiles, requests, readerWatch, roleState) => {
+    // Anche un collaboratore storico (solo riga admin_users) va
+    // rimosso: la revoca salvata qui gli chiude l'accesso.
     delete readers[email];
     delete profiles[email];
     delete requests[email];
+    delete roleState.roles[email];
+    if (!roleState.revokedAdmins.includes(email)) roleState.revokedAdmins.push(email);
     return { value: { ok: true, email } };
   });
+}
+
+// Assegna/toglie Pastore o Collaboratore dalla scheda membro.
+// Regole applicate dal server (canSetRole), non solo dai pulsanti:
+// - Pastore solo da Ezio; togliendo il Pastore resta Collaboratore.
+// - Collaboratore da Ezio o dal Pastore; togliendolo resta Membro
+//   (un solo dispositivo, da ricollegare al prossimo accesso).
+// - Assegnando un ruolo a un membro, il suo legame a un solo
+//   dispositivo non vale più: entra da più dispositivi.
+export async function setMemberRole(auth, rawEmail, role, enabled) {
+  const email = cleanEmail(rawEmail);
+  if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
+  if (role !== "pastor" && role !== "collaborator") return { error: "Ruolo non valido.", status: 400 };
+  if (email === OWNER_EMAIL) return { error: "A Ezio Pignatelli non si cambiano i ruoli.", status: 409 };
+  const actor = await actorRole(auth);
+  const members = await listMembers(auth);
+  const target = members.find((m) => m.email === email);
+  // Dalla sezione Collaboratori autorizzati Ezio può autorizzare
+  // anche un'email non ancora membro (come prima): vale solo per
+  // il ruolo Collaboratore, il Pastore si assegna dalla scheda.
+  if (!target && !(role === "collaborator" && enabled)) {
+    return { error: "Membro non trovato.", status: 404 };
+  }
+  const targetRole = target?.role || "reader";
+  if (!canSetRole(actor, targetRole, role, enabled)) {
+    return {
+      error: role === "pastor"
+        ? "Il Pastore lo può assegnare o togliere solo Ezio."
+        : !enabled && targetRole === "pastor"
+          ? "È il Pastore: prima togli il ruolo Pastore, poi resta Collaboratore."
+          : "Solo Ezio e il Pastore possono assegnare o togliere il ruolo Collaboratore.",
+      status: 403,
+    };
+  }
+  const result = await updateState((readers, profiles, requests, readerWatch, roleState) => {
+    if (role === "pastor") {
+      roleState.roles[email] = enabled ? "pastor" : "collaborator";
+    } else if (enabled) {
+      if (roleState.roles[email] !== "pastor") roleState.roles[email] = "collaborator";
+    } else {
+      delete roleState.roles[email];
+      // Retrocesso a membro: resta autorizzato, su un solo
+      // dispositivo da ricollegare. La vecchia riga admin_users
+      // non deve farlo rientrare come collaboratore.
+      if (!readers[email]) {
+        readers[email] = { deviceHash: null, authorizedAt: new Date().toISOString(), lastAccessAt: null,
+          nome: profiles[email]?.nome || null, cognome: profiles[email]?.cognome || null };
+      } else {
+        readers[email].deviceHash = null;
+      }
+    }
+    if (enabled || role === "pastor") {
+      roleState.revokedAdmins = roleState.revokedAdmins.filter((value) => value !== email);
+    } else if (!roleState.revokedAdmins.includes(email)) {
+      roleState.revokedAdmins.push(email);
+    }
+    delete requests[email];
+    return { value: { ok: true, email, role, enabled: Boolean(enabled) } };
+  });
+  if (result.error) return result;
+  // Notifiche allineate subito: assegnato riceve anche le richieste
+  // in attesa; retrocesso a membro perde le push da responsabile
+  // (si ricollega come membro riaprendo l'app).
+  try {
+    if (role === "collaborator" && !enabled) await removePushForEmail(email);
+    else await setPushRoleForEmail(email, role === "pastor" && enabled ? "pastor" : "collaborator");
+  } catch (e) {
+    console.error("push ruolo:", e?.message || e);
+  }
+  return result;
+}
+
+// Rimozione completa dalla scheda (Rimuovi), con gerarchia
+// applicata dal server: perde subito accesso e notifiche.
+export async function removeMember(auth, rawEmail) {
+  const email = cleanEmail(rawEmail);
+  if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
+  if (email === OWNER_EMAIL) return { error: "Ezio Pignatelli non si può rimuovere.", status: 409 };
+  const actor = await actorRole(auth);
+  const members = await listMembers(auth);
+  const target = members.find((m) => m.email === email);
+  if (!target) return { error: "Membro non trovato.", status: 404 };
+  if (!canRemoveMember(actor, target.role)) {
+    return {
+      error: target.role === "pastor"
+        ? "Il Pastore lo può rimuovere solo Ezio."
+        : target.role === "collaborator"
+          ? "Un collaboratore lo possono rimuovere solo Ezio e il Pastore."
+          : "Non puoi rimuovere questo membro.",
+      status: 403,
+    };
+  }
+  const result = await removeReader(email);
+  if (result.error) return result;
+  await removePushForEmail(email).catch((e) => console.error("push cleanup:", e?.message || e));
+  return result;
 }
 
 // Segnale anonimo per Muse: cambia solo a ogni nuova richiesta.
