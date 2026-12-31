@@ -733,7 +733,8 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 }
 
 /* Membri autorizzati con gerarchia (2026-12-31): nella lista solo
-   nome e cognome, 👔 accanto al Pastore, scudo dorato accanto ai
+   nome e cognome, camicia e cravatta oro accanto al Pastore,
+   scudo dorato accanto ai
    collaboratori; toccando un nome si apre la scheda con email,
    Copia email / Reset dispositivo / Rimuovi su un solo rigo e,
    secondo la gerarchia, i pulsanti di ruolo Pastore/Collaboratore. */
@@ -741,7 +742,7 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .member-legend-left{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.45rem 1.1rem}
 .member-legend-item{display:inline-flex;align-items:center;gap:.45rem}
 .member-legend-left svg{color:var(--accent)}
-.member-pastor-icon{font-size:1.15rem;line-height:1}
+.pastor-icon{flex:0 0 auto;color:var(--accent);vertical-align:-.22em}
 .member-count{color:var(--accent);font-weight:700;white-space:nowrap}
 .member-list{display:flex;flex-direction:column;gap:.7rem}
 .member-row{position:relative;display:flex;align-items:center;gap:.8rem;width:100%;min-width:0;
@@ -758,8 +759,7 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .member-shield{flex:0 0 auto;display:grid;place-items:center;width:2.45rem;height:2.45rem;border-radius:999px;
   background:color-mix(in srgb,var(--straordinario-bg) 55%,var(--surface));
   border:1px solid color-mix(in srgb,var(--accent) 65%,var(--border));color:var(--accent)}
-.member-shield.pastor{font-size:1.2rem;line-height:1;
-  border-color:color-mix(in srgb,var(--straordinario-card-border) 55%,var(--border))}
+.member-shield.pastor{border-color:color-mix(in srgb,var(--straordinario-card-border) 55%,var(--border))}
 .member-chevron{flex:0 0 auto;color:var(--dim)}
 .member-note{margin:0;padding:.95rem 1rem;border-radius:1rem;line-height:1.5;color:var(--dim);
   background:color-mix(in srgb,var(--straordinario-bg) 45%,var(--surface));

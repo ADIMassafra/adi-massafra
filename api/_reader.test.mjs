@@ -5,7 +5,7 @@ import {
 } from "./_reader.js";
 import { isAuthorizedPushEntry } from "./_push.js";
 
-test("membri: nomi, Pastore con 👔, collaboratori con scudo, Ezio senza etichetta", () => {
+test("membri: nomi, Pastore con icona camicia e cravatta, collaboratori con scudo, Ezio senza etichetta", () => {
   const members = mergeMembers(
     [
       { email: "lucia@esempio.it", nome: "Lucia", cognome: "Bianchi", deviceRegistered: true },

@@ -508,8 +508,8 @@ export async function listReaders() {
 }
 
 // Elenco unico "Membri autorizzati": membri + collaboratori +
-// Pastore + Ezio. Nella lista si vedono solo nome e cognome: 👔
-// accanto al Pastore, scudo dorato accanto ai collaboratori,
+// Pastore + Ezio. Nella lista si vedono solo nome e cognome:
+// camicia e cravatta oro accanto al Pastore, scudo dorato accanto ai collaboratori,
 // nessuna icona per i membri e nessuna etichetta accanto a Ezio
 // Pignatelli. Email e pulsanti stanno nella scheda del membro.
 export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles = {}, revokedAdmins = []) {

@@ -10,6 +10,21 @@ import { enrollPasskey, passkeySupported, platformAuthenticatorAvailable, remove
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
+// Icona Pastore (opzione A scelta da Ezio, 2026-12-31): camicia e
+// cravatta con contorno oro, stesso stile/dimensione/tratto dello
+// scudo dorato dei collaboratori (ShieldCheck, strokeWidth 2).
+export function PastorIcon({ size = 20 }: { size?: number }) {
+  return (
+    <svg className="pastor-icon" width={size} height={size} viewBox="0 0 24 24"
+      fill="none" stroke="currentColor" strokeWidth={2}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="M8.2 3.2 3.4 5.6 5 10.2 7 9.2V20.8h10V9.2l2 1 1.6-4.6-4.8-2.4L12 6.8Z" />
+      <path d="M10.9 5.4h2.2l-.5 2.2h-1.2Z" />
+      <path d="m11.4 7.6-.7 7.2 1.3 2 1.3-2-.7-7.2" />
+    </svg>
+  );
+}
+
 // Nome mostrato nella lista Membri autorizzati: solo nome e cognome;
 // l'email compare solo per chi non ha ancora nome/cognome salvati
 // (es. autorizzato a mano), così resta riconoscibile e toccabile.
@@ -163,8 +178,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
   // Elenco unico Membri autorizzati con gerarchia: Ezio > Pastore >
-  // Collaboratori > Membri. Nella lista solo nome e cognome (👔 per
-  // il Pastore, scudo dorato per i collaboratori); email, pulsanti
+  // Collaboratori > Membri. Nella lista solo nome e cognome (camicia
+  // e cravatta oro per il Pastore, scudo dorato per i collaboratori); email, pulsanti
   // e ruoli nella scheda del membro.
   type Membro = { email: string; nome?: string | null; cognome?: string | null;
     role: 'reader' | 'collaborator' | 'pastor' | 'owner'; deviceRegistered: boolean };
@@ -635,7 +650,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             <strong className="member-detail-name">{memberDisplayName(membroSel)}</strong>
             {membroSel.role === 'pastor' && (
               <span className="member-role-pill pastor">
-                <span aria-hidden>👔</span> Pastore
+                <PastorIcon size={17} /> Pastore
               </span>
             )}
             {membroSel.role === 'collaborator' && (
@@ -679,7 +694,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   aria-pressed={membroSel.role === 'pastor'}
                   disabled={lettoriBusy}
                   onClick={() => void toggleRole(membroSel, 'pastor', membroSel.role !== 'pastor')}>
-                  <span aria-hidden>👔</span> Pastore
+                  <PastorIcon size={17} /> Pastore
                   {membroSel.role === 'pastor' && <Check size={16} aria-hidden />}
                 </button>
               )}
@@ -789,7 +804,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           </>}
           <div className="member-legend">
             <span className="member-legend-left">
-              <span className="member-legend-item"><span className="member-pastor-icon" aria-hidden>👔</span> = Pastore</span>
+              <span className="member-legend-item"><PastorIcon size={20} /> = Pastore</span>
               <span className="member-legend-item"><ShieldCheck size={20} aria-hidden /> = collaboratore</span>
             </span>
             <span className="member-count">
@@ -809,7 +824,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 <span className="member-avatar" aria-hidden>{memberInitials(membro)}</span>
                 <span className="member-row-name">{memberDisplayName(membro)}</span>
                 {membro.role === 'pastor' && (
-                  <span className="member-shield pastor" aria-hidden>👔</span>
+                  <span className="member-shield pastor" aria-hidden><PastorIcon size={19} /></span>
                 )}
                 {membro.role === 'collaborator' && (
                   <span className="member-shield" aria-hidden><ShieldCheck size={19} /></span>
@@ -872,7 +887,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           {membriVisibili.filter((m) => m.role === 'pastor' || m.role === 'collaborator').map((m) => (
             <div key={m.email} className="card">
               <strong className="person-name">
-                {m.role === 'pastor' ? '👔 ' : ''}{memberDisplayName(m)}
+                {m.role === 'pastor' && <><PastorIcon size={20} />{' '}</>}{memberDisplayName(m)}
               </strong>
               <p className="person-email">{m.email}{m.role === 'pastor' ? ' — Pastore' : ''}</p>
               {m.role === 'pastor'
