@@ -126,6 +126,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const [password, setPassword] = useState('');
   const [user, setUser] = useState<string | null>(null);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
   const [msg, setMsg] = useState('');
   const [section, setSectionState] = useState(
     () => SECTIONS.find((x) => x.id === currentParams().get('contenuti')) ?? SECTIONS[0]);
@@ -186,6 +187,13 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
   const setView = (v: AdminView) => { setViewState(v); updateNav({ impostazioni: v === 'menu' ? null : v }); };
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
+  // Menù Impostazioni del solo proprietario: un collaboratore che
+  // arriva da un vecchio link torna al menù con i suoi quattro menù.
+  useEffect(() => {
+    if (authChecked && user && isAdmin && !isOwner &&
+        ['collaboratori', 'social', 'contenuti', 'fogli'].includes(view)) setView('menu');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authChecked, user, isAdmin, isOwner, view]);
   const [passkeyActive, setPasskeyActive] = useState(false);
   const [passkeyPlatformOk, setPasskeyPlatformOk] = useState(false);
   const [passkeyBusy, setPasskeyBusy] = useState(false);
@@ -211,6 +219,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       const { data: rows } = await supabase.from('admin_users').select('email').eq('email', data.user.email);
       setIsAdmin(Boolean(rows?.length));
     } else setIsAdmin(false);
+    setAuthChecked(true);
   }, []);
   useEffect(() => { void refreshAuth(); }, [refreshAuth]);
   useEffect(() => {
@@ -287,7 +296,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   const readerAccessAction = useCallback(async (action: string, email?: string) => {
     if (!supabase) throw new Error('Supabase non configurato');
     const { data: { session } } = await supabase.auth.getSession();
-    if (!session) throw new Error('Accedi di nuovo come proprietario, poi riprova.');
+    if (!session) throw new Error('Accedi di nuovo come responsabile, poi riprova.');
     const res = await fetch('/api/reader-access', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
@@ -301,10 +310,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     return body;
   }, []);
   const loadLettori = useCallback(async () => {
-    if (!isOwner) return;
+    if (!isAdmin) return;
     try { await readerAccessAction('list'); }
-    catch { setLettoriError('Elenco lettori non caricato: riprova.'); }
-  }, [isOwner, readerAccessAction]);
+    catch { setLettoriError('Elenco membri non caricato: riprova.'); }
+  }, [isAdmin, readerAccessAction]);
   useEffect(() => { void loadLettori(); }, [loadLettori]);
 
   if (!supabaseConfigured) {
@@ -404,13 +413,13 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       {view === 'menu' ? (
         <nav className="menu" aria-label="Sezioni delle impostazioni">
           {[
-            { view: 'password' as const, label: 'Cambia password', sub: 'Password del tuo account', Icon: KeyRound },
+            { view: 'password' as const, label: 'Cambio password', sub: 'Password del tuo account', Icon: KeyRound },
             { view: 'sblocco' as const, label: 'Sblocco dispositivo', sub: 'Impronta, volto, PIN o segno', Icon: Fingerprint },
-            ...(isOwner ? [{ view: 'lettori' as const, label: 'Lettori autorizzati', sub: richieste.some(r=>r.status==='pending') ? `${richieste.filter(r=>r.status==='pending').length} richieste in attesa` : 'Un solo dispositivo per lettore', Icon: BookOpenCheck }] : []),
-            ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
+            { view: 'lettori' as const, label: 'Membri autorizzati', sub: richieste.some(r=>r.status==='pending') ? `${richieste.filter(r=>r.status==='pending').length} richieste in attesa` : 'Un solo dispositivo per membro', Icon: BookOpenCheck },
             { view: 'iscritti' as const, label: 'Elenco iscritti', sub: 'Agape e uscite', Icon: ClipboardList },
-            { view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown },
-            { view: 'contenuti' as const, label: 'Contenuti', sub: 'Programmi, comunicazioni e altro', Icon: LayoutGrid },
+            ...(isOwner ? [{ view: 'collaboratori' as const, label: 'Collaboratori autorizzati', sub: 'Autorizza o revoca i collaboratori', Icon: Users }] : []),
+            ...(isOwner ? [{ view: 'social' as const, label: 'Immagine Social', sub: 'Immagine da scaricare', Icon: ImageDown }] : []),
+            ...(isOwner ? [{ view: 'contenuti' as const, label: 'Contenuti', sub: 'Programmi, comunicazioni e altro', Icon: LayoutGrid }] : []),
             ...(isOwner ? [{ view: 'fogli' as const, label: 'Google Fogli', sub: 'Sincronizza con l’app Muse', Icon: Sheet }] : []),
           ].map(({ view: v, label, sub, Icon }, i, arr) => (
             <button key={v} className={`menu-btn${i === arr.length - 1 && arr.length % 2 === 1 ? ' wide' : ''}`}
@@ -424,7 +433,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       ) : (
         <button className="admin-back" onClick={() => setView('menu')}>← Impostazioni</button>
       )}
-      {view === 'password' && <section className="admin-card"><h3>Cambia password</h3>
+      {view === 'password' && <section className="admin-card"><h3>Cambio password</h3>
       <p className="admin-desc">Qui cambi la password del tuo account collaboratore.</p>
       {passwordForm}</section>}
       {view === 'sblocco' && <section className="admin-card">
@@ -478,9 +487,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           }}>Disattiva su questo dispositivo</button>
         </>)}
       </section>}
-      {view === 'lettori' && isOwner && (
+      {view === 'lettori' && isAdmin && (
         <section className="admin-card">
-          <h3>Lettori autorizzati</h3>
+          <h3>Membri autorizzati</h3>
           <p className="admin-desc">Chi si iscrive con Primo accesso compare qui sotto: tocca «Autorizza» e gli arriva un’email con il link per entrare, sul suo unico dispositivo. Con «Reset dispositivo» potrà accedere dal nuovo dispositivo, sempre uno solo.</p>
           {lettoriError && <p className="error">{lettoriError}</p>}
           {lettoriMsg && <p className="success">{lettoriMsg}</p>}
@@ -523,7 +532,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               </div>
             ))}
           </>}
-          <h4>Lettori autorizzati</h4>
+          <h4>Membri autorizzati</h4>
           <div className="form">
             <label>Autorizza a mano (facoltativo)
               <input type="email" value={nuovaEmailLettore} onChange={(e) => setNuovaEmailLettore(e.target.value)}
@@ -534,13 +543,13 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               try {
                 await readerAccessAction('add', em);
                 setNuovaEmailLettore('');
-                setLettoriMsg(`${em} è ora autorizzato come lettore.`);
+                setLettoriMsg(`${em} è ora autorizzato come membro.`);
               } catch (e) {
                 setLettoriError(e instanceof Error ? e.message : 'Autorizzazione non riuscita: riprova.');
               } finally { setLettoriBusy(false); }
-            }}>{lettoriBusy ? 'Attendi…' : 'Autorizza lettore'}</button>
+            }}>{lettoriBusy ? 'Attendi…' : 'Autorizza membro'}</button>
           </div>
-          {lettori.length === 0 && <p className="admin-desc">Nessun lettore autorizzato.</p>}
+          {lettori.length === 0 && <p className="admin-desc">Nessun membro autorizzato.</p>}
           {lettori.map((lettore) => (
             <div key={lettore.email} className="card">
               {lettore.nome && lettore.cognome
@@ -560,11 +569,11 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   } finally { setLettoriBusy(false); }
                 }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
                 <button disabled={lettoriBusy} onClick={async () => {
-                  if (!confirm(`Rimuovere ${lettore.email} dai lettori autorizzati? Non potrà più entrare nell’app.`)) return;
+                  if (!confirm(`Rimuovere ${lettore.email} dai membri autorizzati? Non potrà più entrare nell’app.`)) return;
                   setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
                   try {
                     await readerAccessAction('remove', lettore.email);
-                    setLettoriMsg(`${lettore.email} rimosso dai lettori autorizzati.`);
+                    setLettoriMsg(`${lettore.email} rimosso dai membri autorizzati.`);
                   } catch (e) {
                     setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
                   } finally { setLettoriBusy(false); }
@@ -650,7 +659,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         </>);
       })()}
       </section>}
-      {view === 'social' && <section className="admin-card"><h3>Immagine Social da scaricare</h3>
+      {view === 'social' && isOwner && <section className="admin-card"><h3>Immagine Social da scaricare</h3>
       <p className="admin-desc">Carica un’immagine, massimo 6 MB, qualità originale.</p>
       <input className="admin-file" type="file" accept="image/*" onChange={async (e) => {
         const file = e.target.files?.[0];
@@ -680,7 +689,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
         } catch (e) { setMsg(e instanceof Error ? e.message : 'Sincronizzazione non riuscita.'); }
       }}>Sincronizza ora</button>
       </section>}
-      {view === 'contenuti' && <section className="admin-card"><h3>Contenuti</h3>
+      {view === 'contenuti' && isOwner && <section className="admin-card"><h3>Contenuti</h3>
       <div className="admin-sections">
         {SECTIONS.map((s) => (
           <button key={s.id} className={section.id === s.id ? 'active' : ''}

@@ -277,10 +277,10 @@ Il segreto non va mai in chat né su GitHub: sta solo nelle Proprietà script e 
 - Dopo 2 minuti con l'app in secondo piano la modalità collaboratore si riblocca. Nota: è un blocco d'uso sull'interfaccia del dispositivo; l'autorizzazione vera resta email in `admin_users` + password Supabase.
 
 
-## Accesso lettori autorizzati (un solo dispositivo)
+## Accesso membri autorizzati (un solo dispositivo)
 
 - Al primo avvio l'app mostra solo logo, **ADI Massafra**, «Accesso riservato ai membri comunitari», email, password, **Accedi**, **Primo accesso** e **Password dimenticata?**. Senza autorizzazione i contenuti non vengono caricati né mostrati.
-- Solo il proprietario vede in **Impostazioni** i due menù separati **Lettori autorizzati** e **Collaboratori autorizzati**. Nel menù lettori autorizza un'email, vede se il dispositivo è collegato, fa **Reset dispositivo** oppure **Rimuovi**.
+- In **Impostazioni** i collaboratori vedono solo **Cambio password**, **Sblocco dispositivo**, **Membri autorizzati** ed **Elenco iscritti**; tutti gli altri menù (**Collaboratori autorizzati**, **Immagine Social**, **Contenuti**, **Google Fogli**) li vede solo il proprietario, anche lato server/API. Nel menù membri proprietario e collaboratori autorizzano un'email, vedono se il dispositivo è collegato, fanno **Reset dispositivo** oppure **Rimuovi**; la notifica di nuova richiesta arriva a proprietario e collaboratori autorizzati.
 - Il lettore autorizzato fa il primo accesso con la sua email e sceglie la sua password; quel primo dispositivo resta collegato e la sessione resta memorizzata, quindi alle aperture successive non deve reinserire la password. Da un altro dispositivo l'accesso è bloccato finché il proprietario non fa **Reset dispositivo**; poi il primo accesso dal nuovo dispositivo lo collega, sempre uno solo.
 - Nella home del lettore non c'è il pulsante **Esci**. Se il proprietario rimuove il lettore o resetta il dispositivo, l'app aperta lo rileva al ritorno in primo piano e comunque entro un minuto.
 - Proprietario e collaboratori usano lo stesso unico account della schermata iniziale, possono entrare da più dispositivi e poi entrano in **Accesso responsabili** con lo sblocco impronta/PIN o password già esistente. Non devono fare un secondo accesso da lettori.

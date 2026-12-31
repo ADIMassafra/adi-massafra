@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "crypto";
-import { adminClient, sendToOwner } from "./_push.js";
+import { adminClient, sendToOwnerAndCollaborators } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
@@ -13,7 +13,7 @@ const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
 
 // Nome e cognome scritti al primo accesso: li vede solo il
-// proprietario, negli elenchi Lettori/Collaboratori autorizzati.
+// proprietario e collaboratori, negli elenchi Membri/Collaboratori autorizzati.
 export const cleanName = (value) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 60);
 const validName = (value) => {
   const name = cleanName(value);
@@ -131,14 +131,14 @@ const hasProfile = (readers, profiles, email) => {
   return Boolean(validName(p?.nome) && validName(p?.cognome));
 };
 
-// Push solo al proprietario per una nuova richiesta lettore.
+// Push a proprietario e collaboratori per una nuova richiesta membro.
 // Un errore push non deve bloccare accesso o iscrizione.
-async function notifyOwnerNewRequest(email, nome, cognome) {
+async function notifyNewRequest(email, nome, cognome) {
   const who = [cleanName(nome), cleanName(cognome)].filter(Boolean).join(" ") || email;
   try {
-    await sendToOwner({
-      title: "Nuova richiesta lettore",
-      body: `${who} chiede l’accesso all’app. Aprilo in Impostazioni → Lettori autorizzati.`,
+    await sendToOwnerAndCollaborators({
+      title: "Nuova richiesta membro",
+      body: `${who} chiede l’accesso all’app. Aprilo in Impostazioni → Membri autorizzati.`,
       url: "/",
       tag: `adi-richiesta-${email}`,
     });
@@ -205,7 +205,7 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     return { value: { ok: true, claimed, needsProfile } };
   });
   if (outcome.newRequest) {
-    await notifyOwnerNewRequest(auth.email, outcome.nome, outcome.cognome);
+    await notifyNewRequest(auth.email, outcome.nome, outcome.cognome);
   }
   if (!outcome.ok) {
     return {
@@ -288,7 +288,7 @@ async function recordRequest(email, nome, cognome) {
     if (created) readerWatch.seq = (Number(readerWatch.seq) || 0) + 1;
     return { value: created };
   });
-  if (isNew) await notifyOwnerNewRequest(email, nome, cognome);
+  if (isNew) await notifyNewRequest(email, nome, cognome);
 }
 
 export async function signUpReader(rawNome, rawCognome, rawEmail, rawPassword) {
@@ -387,7 +387,7 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
     applyProfile(readers, profiles, auth.email, { nome, cognome });
     return { value: { ok: true, email: auth.email, role: auth.isOwner ? "owner" : collaborator ? "collaborator" : "reader" } };
   });
-  if (result.newRequest) await notifyOwnerNewRequest(auth.email, nome, cognome);
+  if (result.newRequest) await notifyNewRequest(auth.email, nome, cognome);
   return result;
 }
 
@@ -470,7 +470,7 @@ export async function addReader(rawEmail, token) {
     return { error: "Questa email è già proprietario o collaboratore: entra già nell’app.", status: 409 };
   }
   return updateReaders((readers) => {
-    if (readers[email]) return { skipWrite: true, value: { error: "Questa email è già autorizzata come lettore.", status: 409 } };
+    if (readers[email]) return { skipWrite: true, value: { error: "Questa email è già autorizzata come membro.", status: 409 } };
     readers[email] = { deviceHash: null, authorizedAt: new Date().toISOString(), lastAccessAt: null };
     return { value: { ok: true, email } };
   });
@@ -479,7 +479,7 @@ export async function addReader(rawEmail, token) {
 export async function resetReaderDevice(rawEmail) {
   const email = cleanEmail(rawEmail);
   return updateReaders((readers) => {
-    if (!readers[email]) return { skipWrite: true, value: { error: "Lettore non trovato.", status: 404 } };
+    if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
     readers[email].deviceHash = null;
     return { value: { ok: true, email } };
   });
@@ -488,7 +488,7 @@ export async function resetReaderDevice(rawEmail) {
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
   return updateReaders((readers, profiles, requests) => {
-    if (!readers[email]) return { skipWrite: true, value: { error: "Lettore non trovato.", status: 404 } };
+    if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
     delete readers[email];
     delete profiles[email];
     delete requests[email];

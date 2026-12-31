@@ -295,13 +295,14 @@ export async function sendToAll(payload) {
   return sendToSubscriptions(payload, subs, total, removedUnauthorized);
 }
 
-// Notifiche riservate al proprietario (es. nuova richiesta lettore):
-// partono solo verso dispositivi registrati con ruolo owner ed
-// email del proprietario, mai a collaboratori o lettori.
-export async function sendToOwner(payload) {
+// Nuova richiesta membro: parte verso proprietario e collaboratori
+// attualmente autorizzati (cleanupUnauthorizedPush ha già tolto chi
+// è stato revocato), mai a membri/lettori o non autorizzati.
+export async function sendToOwnerAndCollaborators(payload) {
   const { authorized, total, removedUnauthorized } = await cleanupUnauthorizedPush();
   const subs = authorized.filter((sub) =>
-    sub.entry?.role === "owner" && cleanEmail(sub.entry?.email) === OWNER_EMAIL);
+    (sub.entry?.role === "owner" && cleanEmail(sub.entry?.email) === OWNER_EMAIL) ||
+    sub.entry?.role === "collaborator");
   return sendToSubscriptions(payload, subs, total, removedUnauthorized);
 }
 

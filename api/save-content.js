@@ -103,6 +103,13 @@ export default async function handler(req, res) {
   const auth = await requireAdmin(req);
   if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error });
   let { sezione, codice, dati, eliminato, cancellazione } = req.body || {};
+  // Menù Impostazioni del solo proprietario: l'Immagine Social la
+  // cambia solo Ezio, anche chiamando l'API fuori dall'interfaccia.
+  // I contenuti delle sezioni restano modificabili dai collaboratori
+  // dall'interno di ogni sezione, come prima.
+  if (sezione === "immagine-social" && !auth.isOwner) {
+    return res.status(403).json({ ok: false, error: "Solo il proprietario può cambiare l’Immagine Social." });
+  }
   // Riordino Contatti/Social con le freccette, come nell'app Muse:
   // le due voci si scambiano i dati nel foglio condiviso, ma ogni
   // riga conserva il suo "Aggiornato il": nessun badge Novità e

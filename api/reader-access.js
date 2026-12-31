@@ -1,11 +1,11 @@
 import {
-  addReader, approveReader, checkReaderAccess, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
+  addReader, approveReader, checkReaderAccess, isCollaborator, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
   resetReaderDevice, saveOwnProfile, signUpReader,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
 
-// Accesso lettori: una sola email autorizzata dal proprietario e un
-// solo dispositivo per lettore. Proprietario e collaboratori entrano
+// Accesso membri: una sola email autorizzata e un solo dispositivo
+// per membro. Proprietario e collaboratori gestiscono i membri ed entrano
 // con lo stesso account e possono usare più dispositivi.
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
@@ -41,7 +41,7 @@ export default async function handler(req, res) {
 
     const auth = await requireUser(req);
     if (auth.error) return res.status(auth.status).json({ ok: false, error: auth.error, code: auth.code });
-    if (!auth.isOwner) return res.status(403).json({ ok: false, error: "Solo il proprietario può gestire i lettori." });
+    if (!auth.isOwner && !(await isCollaborator(auth.email, auth.token))) return res.status(403).json({ ok: false, error: "Solo il proprietario e i collaboratori possono gestire i membri." });
 
     if (action === "list") {
       return res.status(200).json({ ok: true, readers: await listReaders(), profiles: await listProfiles(), requests: await listRequests() });
@@ -58,7 +58,7 @@ export default async function handler(req, res) {
           ? await removeReader(req.body?.email)
           : { error: "Operazione non valida.", status: 400 };
     if (result.error) return res.status(result.status).json({ ok: false, error: result.error });
-    // Rimozione lettore o reset dispositivo: cancella subito anche
+    // Rimozione membro o reset dispositivo: cancella subito anche
     // le notifiche del vecchio dispositivo, senza aspettare un invio.
     if (action === "remove" || action === "reset-device") {
       await removePushForEmail(result.email).catch((e) => console.error("push cleanup:", e?.message || e));
