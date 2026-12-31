@@ -23,12 +23,12 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const fmtDateShort = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-// Punto zero dichiarato da Ezio il 2026-12-28: al primo caricamento
+// Punto zero dichiarato da Ezio il 2026-12-31: al primo caricamento
 // riuscito con questa versione, tutti i contenuti già presenti sono
 // considerati visti (nessun badge). Solo inserimenti/modifiche
 // successive mostrano il badge Novità. Per un nuovo punto zero basta
 // cambiare questa versione.
-const BASELINE_VERSION = '2026-12-28-punto-zero';
+const BASELINE_VERSION = '2026-12-31-punto-zero';
 
 function useSeen(contents: Contents, loadedOk: boolean) {
   const [seen, setSeen] = useState<Record<string, string>>(() => {
