@@ -406,6 +406,93 @@ export async function listReaders() {
     .sort((a, b) => a.email.localeCompare(b.email));
 }
 
+// Elenco unico "Membri autorizzati" (anteprima approvata da Ezio,
+// 2026-12-31): lettori autorizzati + collaboratori + proprietario.
+// Nella lista si vedono solo nome e cognome; i collaboratori (e il
+// proprietario) hanno lo scudo dorato accanto al nome. Email e
+// pulsanti stanno nella scheda del singolo membro.
+export function mergeMembers(readers, collaboratorEmails, profiles = {}) {
+  const byEmail = new Map();
+  for (const reader of readers || []) {
+    const email = cleanEmail(reader?.email);
+    if (!email) continue;
+    byEmail.set(email, {
+      email,
+      nome: cleanName(profiles[email]?.nome || reader.nome) || null,
+      cognome: cleanName(profiles[email]?.cognome || reader.cognome) || null,
+      role: "reader",
+      deviceRegistered: Boolean(reader.deviceRegistered),
+    });
+  }
+  for (const value of collaboratorEmails || []) {
+    const email = cleanEmail(value);
+    if (!email) continue;
+    const cur = byEmail.get(email);
+    byEmail.set(email, {
+      email,
+      nome: cleanName(profiles[email]?.nome || cur?.nome) || null,
+      cognome: cleanName(profiles[email]?.cognome || cur?.cognome) || null,
+      // Collaboratori e proprietario entrano da più dispositivi:
+      // niente legame a un solo dispositivo, niente reset.
+      role: email === OWNER_EMAIL ? "owner" : "collaborator",
+      deviceRegistered: false,
+    });
+  }
+  if (!byEmail.has(OWNER_EMAIL)) {
+    byEmail.set(OWNER_EMAIL, {
+      email: OWNER_EMAIL,
+      nome: cleanName(profiles[OWNER_EMAIL]?.nome) || null,
+      cognome: cleanName(profiles[OWNER_EMAIL]?.cognome) || null,
+      role: "owner",
+      deviceRegistered: false,
+    });
+  }
+  const display = (m) => [m.nome, m.cognome].filter(Boolean).join(" ") || m.email;
+  return [...byEmail.values()].sort((a, b) => display(a).localeCompare(display(b), "it"));
+}
+
+export async function listMembers(auth) {
+  const sb = adminClient();
+  const [{ readers, profiles }, { data: pushState }] = await Promise.all([
+    readState(sb),
+    sb.from("push_state").select("seen").eq("id", 7).maybeSingle(),
+  ]);
+  const readerList = Object.entries(readers).map(([email, record]) => ({
+    email,
+    nome: cleanName(profiles[email]?.nome || record?.nome) || null,
+    cognome: cleanName(profiles[email]?.cognome || record?.cognome) || null,
+    deviceRegistered: Boolean(record?.deviceHash),
+  }));
+  const profileMap = {};
+  for (const [email, p] of Object.entries(profiles)) {
+    if (validName(p?.nome) && validName(p?.cognome)) {
+      profileMap[email] = { nome: cleanName(p.nome), cognome: cleanName(p.cognome) };
+    }
+  }
+  // Elenco collaboratori: con la sessione del proprietario
+  // admin_users restituisce tutte le righe (fonte autorevole, un
+  // collaboratore revocato sparisce subito); con la sessione di un
+  // collaboratore restituisce solo la sua riga, quindi si unisce
+  // l'elenco sincronizzato nel registro push (id=7), aggiornato dal
+  // proprietario a ogni apertura delle Impostazioni e a ogni revoca.
+  let collaboratorEmails = Array.isArray(pushState?.seen?.collaborators)
+    ? pushState.seen.collaborators : [];
+  const anon = process.env.VITE_SUPABASE_ANON_KEY;
+  if (auth?.token && anon) {
+    try {
+      const r = await fetch(`${URL_SB}/rest/v1/admin_users?select=email`, {
+        headers: { apikey: anon, Authorization: `Bearer ${auth.token}` },
+      });
+      if (r.ok) {
+        const rows = await r.json().catch(() => []);
+        const fromAdmin = (Array.isArray(rows) ? rows : []).map((row) => row.email).filter(Boolean);
+        collaboratorEmails = auth.isOwner ? fromAdmin : [...collaboratorEmails, ...fromAdmin];
+      }
+    } catch { /* resta l'elenco sincronizzato nel registro push */ }
+  }
+  return mergeMembers(readerList, [...collaboratorEmails, OWNER_EMAIL], profileMap);
+}
+
 // Profili nome/cognome per l'elenco collaboratori del proprietario.
 export async function listProfiles() {
   const sb = adminClient();
@@ -478,6 +565,9 @@ export async function addReader(rawEmail, token) {
 
 export async function resetReaderDevice(rawEmail) {
   const email = cleanEmail(rawEmail);
+  // Proprietario e collaboratori entrano da più dispositivi: il
+  // reset vale solo per i membri lettori (un solo dispositivo).
+  if (email === OWNER_EMAIL) return { error: "Il proprietario non si può resettare.", status: 409 };
   return updateReaders((readers) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
     readers[email].deviceHash = null;
@@ -487,6 +577,7 @@ export async function resetReaderDevice(rawEmail) {
 
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
+  if (email === OWNER_EMAIL) return { error: "Il proprietario non si può rimuovere.", status: 409 };
   return updateReaders((readers, profiles, requests) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
     delete readers[email];

@@ -1,5 +1,5 @@
 import {
-  addReader, approveReader, checkReaderAccess, isCollaborator, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
+  addReader, approveReader, checkReaderAccess, isCollaborator, listMembers, listProfiles, listReaders, listRequests, rejectReader, removeReader, requireUser,
   resetReaderDevice, saveOwnProfile, signUpReader,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
@@ -44,7 +44,19 @@ export default async function handler(req, res) {
     if (!auth.isOwner && !(await isCollaborator(auth.email, auth.token))) return res.status(403).json({ ok: false, error: "Solo il proprietario e i collaboratori possono gestire i membri." });
 
     if (action === "list") {
-      return res.status(200).json({ ok: true, readers: await listReaders(), profiles: await listProfiles(), requests: await listRequests() });
+      return res.status(200).json({ ok: true, readers: await listReaders(), members: await listMembers(auth), profiles: await listProfiles(), requests: await listRequests() });
+    }
+    // Reset dispositivo e rimozione da membro valgono solo per i
+    // lettori: proprietario e collaboratori non si toccano da qui
+    // (un collaboratore lo revoca solo il proprietario).
+    if (action === "remove" || action === "reset-device") {
+      const target = String(req.body?.email || "").trim().toLowerCase();
+      const member = (await listMembers(auth)).find((m) => m.email === target);
+      if (member && member.role !== "reader") {
+        return res.status(409).json({ ok: false, error: member.role === "owner"
+          ? "Il proprietario non si può rimuovere né resettare."
+          : "È un collaboratore: lo può revocare solo il proprietario, da Collaboratori autorizzati." });
+      }
     }
     const result = action === "approve"
       ? await approveReader(req.body?.email, auth.token)
@@ -65,7 +77,7 @@ export default async function handler(req, res) {
     }
     return res.status(200).json({
       ok: true, email: result.email, emailSent: result.emailSent,
-      readers: await listReaders(), profiles: await listProfiles(), requests: await listRequests(),
+      readers: await listReaders(), members: await listMembers(auth), profiles: await listProfiles(), requests: await listRequests(),
     });
   } catch (e) {
     console.error("reader-access:", e?.message || e);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, Pencil, Trash2, RotateCcw, Copy, Check } from 'lucide-react';
+import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, ChevronRight, Pencil, Trash2, RotateCcw, Copy, Check, ShieldCheck } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
@@ -9,6 +9,20 @@ import type { Cancellazione } from './lib/supabase';
 import { enrollPasskey, passkeySupported, platformAuthenticatorAvailable, removePasskey, storedPasskey } from './lib/passkey';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
+
+// Nome mostrato nella lista Membri autorizzati: solo nome e cognome;
+// l'email compare solo per chi non ha ancora nome/cognome salvati
+// (es. autorizzato a mano), così resta riconoscibile e toccabile.
+export function memberDisplayName(m: { email: string; nome?: string | null; cognome?: string | null; role?: string }): string {
+  const name = [m.nome, m.cognome].filter(Boolean).join(' ').trim();
+  if (name) return name;
+  return m.role === 'owner' ? 'Proprietario' : m.email;
+}
+export function memberInitials(m: { email: string; nome?: string | null; cognome?: string | null; role?: string }): string {
+  const parts = [m.nome, m.cognome].filter(Boolean) as string[];
+  if (parts.length) return parts.map((p) => p.trim().charAt(0).toUpperCase()).join('').slice(0, 2);
+  return memberDisplayName(m).charAt(0).toUpperCase();
+}
 
 type Field = { name: string; label: string; type?: 'text' | 'date' | 'time' | 'textarea' | 'checkbox' | 'select' | 'icone'; options?: string[]; desc?: string; placeholder?: string; optional?: string };
 const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<string, unknown>) => string }[] = [
@@ -145,6 +159,13 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   type Lettore = { email: string; nome?: string | null; cognome?: string | null; deviceRegistered: boolean; authorizedAt?: string | null; lastAccessAt?: string | null };
   const [profili, setProfili] = useState<Record<string, { nome: string; cognome: string }>>({});
   const [lettori, setLettori] = useState<Lettore[]>([]);
+  // Elenco unico Membri autorizzati: lettori + collaboratori +
+  // proprietario. Nella lista solo nome e cognome (scudo dorato per
+  // i collaboratori); email e pulsanti nella scheda del membro.
+  type Membro = { email: string; nome?: string | null; cognome?: string | null;
+    role: 'reader' | 'collaborator' | 'owner'; deviceRegistered: boolean };
+  const [membri, setMembri] = useState<Membro[]>([]);
+  const [membroAperto, setMembroAperto] = useState<string | null>(null);
   type Richiesta = { email: string; nome?: string | null; cognome?: string | null; status: 'pending'|'rejected'; requestedAt?: string | null };
   const [richieste, setRichieste] = useState<Richiesta[]>([]);
   const [nuovaEmailLettore, setNuovaEmailLettore] = useState('');
@@ -168,8 +189,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     setCopiedEmail(value);
     window.setTimeout(() => setCopiedEmail((current) => current === value ? '' : current), 2500);
   };
-  const copyEmailButton = (value: string) => (
-    <button type="button" onClick={() => void copyEmail(value)}>
+  const copyEmailButton = (value: string, className?: string) => (
+    <button type="button" className={className} onClick={() => void copyEmail(value)}>
       {copiedEmail === value
         ? <><Check size={16} aria-hidden /> Email copiata</>
         : <><Copy size={16} aria-hidden /> Copia email</>}
@@ -185,7 +206,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     return v && valid.includes(v as AdminView) ? (v as AdminView) : 'menu';
   });
   // Sottopagina Impostazioni nell'URL: al pull-to-refresh si resta qui.
-  const setView = (v: AdminView) => { setViewState(v); updateNav({ impostazioni: v === 'menu' ? null : v }); };
+  const setView = (v: AdminView) => { setViewState(v); if (v !== 'lettori') setMembroAperto(null); updateNav({ impostazioni: v === 'menu' ? null : v }); };
   const isOwner = user?.toLowerCase() === OWNER_EMAIL;
   // Menù Impostazioni del solo proprietario: un collaboratore che
   // arriva da un vecchio link torna al menù con i suoi quattro menù.
@@ -302,9 +323,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
       body: JSON.stringify({ action, email }),
     });
-    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; emailSent?: boolean; readers?: Lettore[]; requests?: Richiesta[]; profiles?: Record<string, { nome: string; cognome: string }> };
+    const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string; emailSent?: boolean; readers?: Lettore[]; members?: Membro[]; requests?: Richiesta[]; profiles?: Record<string, { nome: string; cognome: string }> };
     if (!res.ok || !body.ok) throw new Error(body.error || 'Operazione non riuscita: riprova.');
     if (body.readers) setLettori(body.readers);
+    if (body.members) setMembri(body.members);
     if (body.requests) setRichieste(body.requests);
     if (body.profiles) setProfili(body.profiles);
     return body;
@@ -315,6 +337,17 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     catch { setLettoriError('Elenco membri non caricato: riprova.'); }
   }, [isAdmin, readerAccessAction]);
   useEffect(() => { void loadLettori(); }, [loadLettori]);
+
+  // Revoca collaboratore: stessa azione dalla sezione Collaboratori
+  // autorizzati e dalla scheda membro (solo proprietario).
+  const revocaCollaboratore = async (em: string): Promise<'ok' | 'cancelled' | 'error'> => {
+    if (!confirm(`Revocare l’autorizzazione a ${em}? Non potrà più entrare come collaboratore.`)) return 'cancelled';
+    const { error } = await supabase!.from('admin_users').delete().eq('email', em);
+    if (error) return 'error';
+    await loadCollaboratori();
+    await loadLettori();
+    return 'ok';
+  };
 
   if (!supabaseConfigured) {
     return (
@@ -381,6 +414,17 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     );
   }
 
+  // Se il server non ha ancora restituito l'elenco unico (vecchia
+  // versione in cache), si ripiega sui lettori già caricati.
+  const membriVisibili: Membro[] = membri.length ? membri : lettori.map((l) => ({
+    email: l.email, nome: l.nome, cognome: l.cognome,
+    role: l.email.toLowerCase() === OWNER_EMAIL ? 'owner' as const
+      : collaboratori.some((c) => c.toLowerCase() === l.email.toLowerCase()) ? 'collaborator' as const : 'reader' as const,
+    deviceRegistered: l.deviceRegistered,
+  }));
+  const membroSel = membroAperto
+    ? membriVisibili.find((m) => m.email.toLowerCase() === membroAperto.toLowerCase()) ?? null
+    : null;
   const items = (contents[section.id as keyof Contents] as unknown as Record<string, unknown>[]) ?? [];
   const save = async () => {
     if (!editing) return;
@@ -430,6 +474,8 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             </button>
           ))}
         </nav>
+      ) : view === 'lettori' && membroSel ? (
+        <button className="admin-back" onClick={() => setMembroAperto(null)}>‹ Membri autorizzati</button>
       ) : (
         <button className="admin-back" onClick={() => setView('menu')}>← Impostazioni</button>
       )}
@@ -487,12 +533,84 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           }}>Disattiva su questo dispositivo</button>
         </>)}
       </section>}
-      {view === 'lettori' && isAdmin && (
-        <section className="admin-card">
-          <h3>Membri autorizzati</h3>
-          <p className="admin-desc">Chi si iscrive con Primo accesso compare qui sotto: tocca «Autorizza» e gli arriva un’email con il link per entrare, sul suo unico dispositivo. Con «Reset dispositivo» potrà accedere dal nuovo dispositivo, sempre uno solo.</p>
+      {view === 'lettori' && isAdmin && membroSel && (
+        <section className="admin-card member-detail-card">
+          <h3>Scheda membro</h3>
           {lettoriError && <p className="error">{lettoriError}</p>}
           {lettoriMsg && <p className="success">{lettoriMsg}</p>}
+          <div className="member-detail">
+            <span className="member-avatar large" aria-hidden>{memberInitials(membroSel)}</span>
+            <strong className="member-detail-name">{memberDisplayName(membroSel)}</strong>
+            {membroSel.role !== 'reader' && (
+              <span className="member-role-pill">
+                <ShieldCheck size={17} aria-hidden />
+                {membroSel.role === 'owner' ? 'Proprietario' : 'Collaboratore'}
+              </span>
+            )}
+            <span className="member-email-label">Email</span>
+            <span className="member-email-box">{membroSel.email}</span>
+          </div>
+          <div className="member-actions">
+            {copyEmailButton(membroSel.email, 'member-action')}
+            <button type="button" className="member-action"
+              disabled={lettoriBusy || membroSel.role !== 'reader' || !membroSel.deviceRegistered}
+              onClick={async () => {
+                if (!confirm(`Reset dispositivo per ${membroSel.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;
+                setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                try {
+                  await readerAccessAction('reset-device', membroSel.email);
+                  setLettoriMsg(`Dispositivo resettato per ${membroSel.email}: ora può accedere dal nuovo dispositivo.`);
+                } catch (e) {
+                  setLettoriError(e instanceof Error ? e.message : 'Reset non riuscito: riprova.');
+                } finally { setLettoriBusy(false); }
+              }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
+            <button type="button" className="member-action danger"
+              disabled={lettoriBusy || membroSel.role === 'owner'
+                || (membroSel.role === 'collaborator' && !isOwner)}
+              onClick={async () => {
+                if (membroSel.role === 'collaborator') {
+                  // Solo il proprietario revoca un collaboratore,
+                  // come da Collaboratori autorizzati.
+                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                  try {
+                    const esito = await revocaCollaboratore(membroSel.email);
+                    if (esito === 'ok') {
+                      setMembroAperto(null);
+                      setLettoriMsg(`Autorizzazione revocata a ${membroSel.email}.`);
+                    } else if (esito === 'error') setLettoriError('Revoca non riuscita: riprova.');
+                  } finally { setLettoriBusy(false); }
+                  return;
+                }
+                if (!confirm(`Rimuovere ${membroSel.email} dai membri autorizzati? Non potrà più entrare nell’app.`)) return;
+                setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                try {
+                  await readerAccessAction('remove', membroSel.email);
+                  setMembroAperto(null);
+                  setLettoriMsg(`${membroSel.email} rimosso dai membri autorizzati.`);
+                } catch (e) {
+                  setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
+                } finally { setLettoriBusy(false); }
+              }}><Trash2 size={16} aria-hidden /> Rimuovi</button>
+          </div>
+          <p className="member-note">
+            {membroSel.role === 'owner'
+              ? 'È il proprietario: da qui non si può rimuovere né resettare.'
+              : membroSel.role === 'collaborator'
+                ? isOwner
+                  ? 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Con Rimuovi gli revochi l’autorizzazione da collaboratore.'
+                  : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo può rimuovere solo il proprietario.'
+                : 'Da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'}
+          </p>
+        </section>
+      )}
+      {view === 'lettori' && isAdmin && !membroSel && (
+        <section className="admin-card">
+          <h3>Membri autorizzati</h3>
+          <p className="admin-desc">Tocca un nome per aprire la sua scheda.</p>
+          {lettoriError && <p className="error">{lettoriError}</p>}
+          {lettoriMsg && <p className="success">{lettoriMsg}</p>}
+          {(richieste.some(r=>r.status==='pending') || richieste.some(r=>r.status==='rejected')) && <>
+          <p className="admin-desc">Chi si iscrive con Primo accesso compare qui sotto: tocca «Autorizza» e gli arriva un’email con il link per entrare, sul suo unico dispositivo.</p>
           <h4>Richieste in attesa</h4>
           {richieste.filter(r=>r.status==='pending').length===0 && <p className="admin-desc">Nessuna richiesta in attesa.</p>}
           {richieste.filter(r=>r.status==='pending').map((q)=>(
@@ -532,7 +650,38 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               </div>
             ))}
           </>}
-          <h4>Membri autorizzati</h4>
+          </>}
+          <div className="member-legend">
+            <span className="member-legend-left">
+              <ShieldCheck size={20} aria-hidden /> = collaboratore
+            </span>
+            <span className="member-count">
+              {membriVisibili.length === 1 ? '1 membro' : `${membriVisibili.length} membri`}
+            </span>
+          </div>
+          {membriVisibili.length === 0 && <p className="admin-desc">Nessun membro autorizzato.</p>}
+          <div className="member-list">
+            {membriVisibili.map((membro) => (
+              <button key={membro.email} type="button" className="member-row"
+                aria-label={membro.role === 'owner'
+                  ? `${memberDisplayName(membro)}, proprietario`
+                  : membro.role === 'collaborator'
+                    ? `${memberDisplayName(membro)}, collaboratore`
+                    : memberDisplayName(membro)}
+                onClick={() => { setLettoriMsg(''); setLettoriError(''); setMembroAperto(membro.email); }}>
+                <span className="member-avatar" aria-hidden>{memberInitials(membro)}</span>
+                <span className="member-row-name">{memberDisplayName(membro)}</span>
+                {membro.role !== 'reader' && (
+                  <span className="member-shield" aria-hidden><ShieldCheck size={19} /></span>
+                )}
+                <ChevronRight className="member-chevron" size={20} aria-hidden />
+              </button>
+            ))}
+          </div>
+          <p className="member-note">
+            <strong>Nella lista si vedono solo i nomi.</strong><br />
+            Email e pulsanti sono nella scheda.
+          </p>
           <div className="form">
             <label>Autorizza a mano (facoltativo)
               <input type="email" value={nuovaEmailLettore} onChange={(e) => setNuovaEmailLettore(e.target.value)}
@@ -549,38 +698,6 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               } finally { setLettoriBusy(false); }
             }}>{lettoriBusy ? 'Attendi…' : 'Autorizza membro'}</button>
           </div>
-          {lettori.length === 0 && <p className="admin-desc">Nessun membro autorizzato.</p>}
-          {lettori.map((lettore) => (
-            <div key={lettore.email} className="card">
-              {lettore.nome && lettore.cognome
-                ? <><strong className="person-name">{lettore.nome} {lettore.cognome}</strong>
-                    <p className="person-email">{lettore.email}</p></>
-                : <strong>{lettore.email}</strong>}
-              <div className="contact-actions reader-actions">
-                {copyEmailButton(lettore.email)}
-                <button disabled={lettoriBusy || !lettore.deviceRegistered} onClick={async () => {
-                  if (!confirm(`Reset dispositivo per ${lettore.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;
-                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
-                  try {
-                    await readerAccessAction('reset-device', lettore.email);
-                    setLettoriMsg(`Dispositivo resettato per ${lettore.email}: ora può accedere dal nuovo dispositivo.`);
-                  } catch (e) {
-                    setLettoriError(e instanceof Error ? e.message : 'Reset non riuscito: riprova.');
-                  } finally { setLettoriBusy(false); }
-                }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
-                <button disabled={lettoriBusy} onClick={async () => {
-                  if (!confirm(`Rimuovere ${lettore.email} dai membri autorizzati? Non potrà più entrare nell’app.`)) return;
-                  setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
-                  try {
-                    await readerAccessAction('remove', lettore.email);
-                    setLettoriMsg(`${lettore.email} rimosso dai membri autorizzati.`);
-                  } catch (e) {
-                    setLettoriError(e instanceof Error ? e.message : 'Rimozione non riuscita: riprova.');
-                  } finally { setLettoriBusy(false); }
-                }}>Rimuovi</button>
-              </div>
-            </div>
-          ))}
         </section>
       )}
       {view === 'collaboratori' && isOwner && (
@@ -601,7 +718,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
               const { error } = await supabase!.from('admin_users').insert({ email: em });
               if (error) { setCollabError('Autorizzazione non riuscita: riprova.'); return; }
               setNuovaEmail(''); setCollabMsg(`${em} è ora autorizzato come collaboratore.`);
-              void loadCollaboratori();
+              void loadCollaboratori(); void loadLettori();
             }}>Autorizza collaboratore</button>
           </div>
           {collaboratori.map((em) => {
@@ -622,7 +739,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                       const { error } = await supabase!.from('admin_users').delete().eq('email', em);
                       if (error) { setCollabError('Revoca non riuscita: riprova.'); return; }
                       setCollabMsg(`Autorizzazione revocata a ${em}.`);
-                      void loadCollaboratori();
+                      void loadCollaboratori(); void loadLettori();
                     }}>Revoca</button>
                   </div>
                 )}
