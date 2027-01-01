@@ -11,6 +11,13 @@ import {
   EBOOK_MAX_TOTAL_PAGES, ebookExistingPagesForAppend, parsePagine,
 } from './lib/ebook';
 import { uploadEbookPdf } from './lib/ebookPdf';
+import {
+  initialProgrammeTitle, isDefaultProgrammeCode, programmeTitleAfterIcons,
+  programmeUnchanged,
+} from './lib/programmeEditor';
+
+const ICON_NAMES: Record<string, string> = Object.fromEntries(
+  ICONS.map((i) => [i.key, i.nome]));
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -140,7 +147,10 @@ export async function eliminaVoce(sectionId: string, item: Record<string, unknow
     });
     return true;
   }
-  if (!confirm('Eliminare questa voce?')) return false;
+  const domanda = sectionId === 'programmi' && isDefaultProgrammeCode(item.codice)
+    ? 'Eliminare solo il programma di questa data? I prossimi programmi settimanali restano come sono.'
+    : 'Eliminare questa voce?';
+  if (!confirm(domanda)) return false;
   await saveOverride(sectionId, String(item.codice), {}, true);
   return true;
 }
@@ -1014,10 +1024,19 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
   onDone: () => void; onCancel: () => void;
 }) {
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0];
+  // Programmi: il titolo di un predefinito (es. «Studio Biblico» del
+  // venerdì, icona «Classe Biblica») segue le icone finché non viene
+  // scritto a mano; vedi lib/programmeEditor.
+  const titoloIniziale = section.id === 'programmi'
+    ? initialProgrammeTitle(initial, ICON_NAMES) : null;
+  const [attivitaAutomatica, setAttivitaAutomatica] = useState(
+    titoloIniziale?.automatica ?? false);
   const [editing, setEditing] = useState<Record<string, unknown>>(() => (
     section.id === 'ebook'
       ? { ...initial, pagine: parsePagine(initial.pagine) }
-      : { ...initial }
+      : titoloIniziale
+        ? { ...initial, attivita: titoloIniziale.attivita }
+        : { ...initial }
   ));
   const [msg, setMsg] = useState('');
   const [saving, setSaving] = useState(false);
@@ -1074,6 +1093,14 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
         setMsg('Scrivi il titolo dell’ebook, poi salva.');
         return;
       }
+      // Programma risalvato identico (in particolare un predefinito
+      // settimanale aperto e salvato senza toccare niente): chiudi
+      // senza scrivere, così non parte badge Novità né notifica.
+      if (section.id === 'programmi' && editing.codice
+          && programmeUnchanged(initial, editing)) {
+        onDone();
+        return;
+      }
       setSaving(true);
       const codice = String(editing.codice || `${section.id}-${Date.now().toString(36)}`);
       const { codice: _c, aggiornato: _a, predefinito: _p, ...dati } = editing;
@@ -1094,10 +1121,9 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
   const toggleIcon = (key: string) => {
     const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
     const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key];
-    const auto = next.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-    const prevAuto = cur.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
     setEditing({ ...editing, icone: next,
-      attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
+      attivita: programmeTitleAfterIcons(next, editing.attivita, attivitaAutomatica,
+        ICON_NAMES, titoloIniziale?.aliasStudioBiblico ?? false) });
   };
   const renderField = (f: Field) => {
     if (f.type === 'icone') {
@@ -1120,10 +1146,9 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
             <p>{chosen.length === 0 ? 'Nessuna icona scelta' : chosen.length === 1 ? '1 icona scelta' : `${chosen.length} icone scelte`}</p>
             <button type="button" className="small-btn" onClick={() => {
               const all = chosen.length === ICONS.length ? [] : ICONS.map((i) => i.key);
-              const auto = all.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
-              const prevAuto = chosen.map((k) => ICONS.find((i) => i.key === k)?.nome).join(' – ');
               setEditing({ ...editing, icone: all,
-                attivita: !editing.attivita || editing.attivita === prevAuto ? auto : editing.attivita });
+                attivita: programmeTitleAfterIcons(all, editing.attivita, attivitaAutomatica,
+                  ICON_NAMES, titoloIniziale?.aliasStudioBiblico ?? false) });
             }}>{chosen.length === ICONS.length ? 'Togli tutte' : 'Seleziona tutte'}</button>
           </div>
         </fieldset>
@@ -1156,7 +1181,14 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
           </select>
         ) : (
           <input type={f.type ?? 'text'} placeholder={f.placeholder} value={String(editing[f.name] ?? '')}
-            onChange={(e) => setEditing({ ...editing, [f.name]: e.target.value })} />
+            onChange={(e) => {
+              // Titolo programma scritto a mano: le icone non lo
+              // sovrascrivono più (svuotandolo torna automatico).
+              if (section.id === 'programmi' && f.name === 'attivita') {
+                setAttivitaAutomatica(e.target.value.trim() === '');
+              }
+              setEditing({ ...editing, [f.name]: e.target.value });
+            }} />
         )}
         {section.id === 'programmi' && f.name === 'luogo' && Boolean(editing.luogo) && (<>
           <a className="small-btn maps-btn" href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(String(editing.luogo))}`}
@@ -1182,6 +1214,9 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
   return (
     <div className="form editor muse-form" ref={ref}>
       <h3>{editing.codice ? editTitle : newTitle}</h3>
+      {section.id === 'programmi' && isDefaultProgrammeCode(editing.codice) && (
+        <p className="field-desc">Stai modificando solo il programma di questa data: i prossimi programmi settimanali restano come sono.</p>
+      )}
       {dateTime.length > 0 && <div className="datetime-grid">{dateTime.map(renderField)}</div>}
       {rest.map(renderField)}
       {section.id === 'ebook' && (

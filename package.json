@@ -21,7 +21,7 @@
     "build": "tsc --noEmit && vite build",
     "dev": "vite",
     "preview": "vite preview",
-    "test": "node --test api/_musicisti.test.mjs api/_reader.test.mjs api/_ebook.test.mjs"
+    "test": "node --test api/_musicisti.test.mjs api/_reader.test.mjs api/_ebook.test.mjs api/_programme.test.mjs src/lib/programmeEditor.test.mjs"
   },
   "type": "module",
   "version": "1.0.0"

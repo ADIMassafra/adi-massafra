@@ -9,6 +9,7 @@ import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { recordCancellation } from "./_registrations.js";
 import { notifySaved } from "./_check.js";
 import { normalizeEbookDati, sheetPersistedPagine } from "./_ebook.js";
+import { isDefaultProgrammeDeletion } from "./_programme.js";
 
 // Salvataggio contenuti dal server.
 // Se Google Fogli è collegato (webhook Apps Script), la modifica va
@@ -220,7 +221,17 @@ export default async function handler(req, res) {
           warning: "Pagine salvate nell'app: per vederle anche nell'app Muse aggiorna il codice in Apps Script e fai una nuova distribuzione.",
         });
       }
-      await clearOverride(sb, sezione, codice);
+      if (isDefaultProgrammeDeletion(row)) {
+        // Occorrenza predefinita eliminata: la riga del foglio è
+        // stata tolta, ma resta la lapide su Supabase, altrimenti il
+        // predefinito di quella data ricompare al ricaricamento.
+        // Solo quella data sparisce; le occorrenze future restano.
+        // Nessuna notifica/badge per l'eliminazione (notifySaved
+        // salta gli eliminati).
+        await storeOverride(sb, row);
+      } else {
+        await clearOverride(sb, sezione, codice);
+      }
       const push = await notifySaved(row).catch(() => null);
       return res.status(200).json({ ok: true, sheet: true, archiveWarning, push });
     }

@@ -4,6 +4,7 @@ import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { clearOverride } from "./save-content.js";
 import { listCancellations } from "./_registrations.js";
 import { sheetPersistedPagine } from "./_ebook.js";
+import { isDefaultProgrammeDeletion } from "./_programme.js";
 
 // Sposta nel foglio Google tutte le modifiche rimaste su Supabase
 // (override), poi le toglie da Supabase: da lì in poi è tutt'una.
@@ -38,6 +39,10 @@ export default async function handler(req, res) {
   const errors = [];
   for (const o of byKey.values()) {
     if (o.sezione === "immagine-social") continue;
+    // Lapide di un'occorrenza predefinita eliminata: deve restare su
+    // Supabase, nel foglio non c'è niente da spostare e toglierla
+    // farebbe ricomparire quella data.
+    if (isDefaultProgrammeDeletion(o)) continue;
     const sheet = await sheetsWrite({
       action: "content", sezione: o.sezione, codice: o.codice,
       dati: o.dati || {}, eliminato: Boolean(o.eliminato), aggiornato: o.aggiornato_il,
