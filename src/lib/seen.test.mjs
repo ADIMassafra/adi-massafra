@@ -4,7 +4,7 @@ import {
   applyPuntoZero, isNewItem, markSeen, migratedSeenState, newSeenState, snapshotSeen,
 } from "./seen.ts";
 
-const V = "2027-01-01-1918-punto-zero";
+const V = "2027-01-01-1943-punto-zero";
 const before = "2027-01-01T10:00:00.000Z";
 const after = "2027-01-02T10:00:00.000Z";
 
