@@ -1807,8 +1807,19 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
   useEffect(()=>{ onHeader(editing ? () => setEditing(null) : open ? () => setOpen(null) : null); },[editing,open,onHeader]);
   if (editing) return <EditorView sectionId="dirette" initial={editing}
     onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
-  const cover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
+  const manualCover = items.find((d) => d.codice === 'copertina-dirette')?.copertina
     || items.find((d) => d.copertina)?.copertina || '';
+  // Copertina automatica SOLO dalla "Predica della Parola di Dio"
+  // (pubblica): mai dal "Culto integrale per iscritti", che è privato
+  // e la sua miniatura non sarebbe visibile. Se il link Predica manca
+  // o cambia, la copertina segue da sola; senza link Predica resta la
+  // copertina manuale inserita dalla galleria.
+  const predica = items.find((d) => d.codice === 'predica'
+    || d.etichetta.trim().toLowerCase().startsWith('predica della parola'));
+  const predicaId = predica ? youtubeId(predica.link) : '';
+  const cover = predicaId
+    ? `https://i.ytimg.com/vi/${predicaId}/maxresdefault.jpg`
+    : manualCover;
   const entries = items.filter((d) => d.codice !== 'copertina-dirette');
   const share = async (d: Diretta) => {
     try {
@@ -1855,13 +1866,31 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
   return (
     <main className="section">
       <p className="dirette-intro">Le dirette dei culti su YouTube: tocca una voce per guardarla qui nell'app.</p>
-      {cover && <img className="dirette-cover" src={cover} alt="" />}
+      {cover && <img key={predicaId || 'manuale'} className="dirette-cover" src={cover} alt=""
+        onLoad={(e) => {
+          // YouTube senza maxres restituisce un segnaposto 120x90:
+          // in quel caso passa alla miniatura hq, sempre presente.
+          const img = e.currentTarget;
+          if (predicaId && img.naturalWidth <= 120 && !img.src.includes('hqdefault')) {
+            img.src = `https://i.ytimg.com/vi/${predicaId}/hqdefault.jpg`;
+          }
+        }}
+        onError={(e) => {
+          const img = e.currentTarget;
+          if (predicaId && !img.src.includes('hqdefault')) {
+            img.src = `https://i.ytimg.com/vi/${predicaId}/hqdefault.jpg`;
+          } else if (predicaId && manualCover && img.src !== manualCover) {
+            img.src = manualCover;
+          } else {
+            img.style.display = 'none';
+          }
+        }} />}
       {isAdmin && <div className="dirette-admin-actions">
       <button type="button" className="primary dirette-action-btn" onClick={() => setEditing({})}>+ Aggiungi diretta</button>
-      <button type="button" className="primary dirette-action-btn" disabled={coverBusy}
+      {!predicaId && <button type="button" className="primary dirette-action-btn" disabled={coverBusy}
         onClick={() => coverInput.current?.click()}>
         {coverBusy ? 'Caricamento…' : 'Modifica copertina'}
-      </button>
+      </button>}
       <input ref={coverInput} type="file" accept="image/*" hidden aria-label="Scegli la copertina dalla galleria"
         onChange={async (e) => {
           const file = e.target.files?.[0];
