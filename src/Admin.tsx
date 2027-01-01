@@ -106,6 +106,8 @@ const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<
     id: 'dirette', label: 'Dirette',
     fields: [
       { name: 'etichetta', label: 'Etichetta' }, { name: 'link', label: 'Link YouTube' },
+      { name: 'pubblico', label: 'Link pubblico', type: 'checkbox',
+        desc: 'Con la spunta, la copertina delle Dirette si prende da questo link. Senza spunta il link è privato e la copertina non si prende da qui.' },
       { name: 'condivisione', label: 'Consenti condivisione', type: 'checkbox' },
     ],
     title: (i) => String(i.etichetta ?? ''),

@@ -211,6 +211,18 @@ export default async function handler(req, res) {
       // «Anteprima», le pagine restano nell'override Supabase così
       // l'app esterna le mostra subito; dopo la ridistribuzione
       // dello script, «Sincronizza ora» le sposta nel foglio.
+      const pubblicoNonScritto = sezione === "dirette" && dati
+        && Object.prototype.hasOwnProperty.call(dati, "pubblico")
+        && !(Array.isArray(sheet.campiScritti) && sheet.campiScritti.includes("pubblico"));
+      if (pubblicoNonScritto) {
+        // Apps Script non ancora aggiornato: la spunta «Link
+        // pubblico» resta nell'override Supabase e l'app la usa
+        // subito; «Sincronizza ora» la sposterà nel foglio dopo
+        // l'aggiornamento dello script. Nessun passo per Ezio ora.
+        await storeOverride(sb, { ...row, dati: { pubblico: row.dati.pubblico } });
+        const push = await notifySaved(row).catch(() => null);
+        return res.status(200).json({ ok: true, sheet: true, pubblicoOverride: true, archiveWarning, push });
+      }
       if (ebookPagine !== null && !sheetPersistedPagine(sheet)) {
         // Nell'override solo le pagine: titolo e Link Canva stanno
         // già nel foglio e restano quelli buoni per tutte le app.

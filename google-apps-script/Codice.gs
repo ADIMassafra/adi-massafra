@@ -28,7 +28,7 @@ var SEZIONI = {
     accordi: 'Accordi', tonalita: 'Tonalità', trasposizione: 'Trasposizione' } },
   dirette: { tab: 'Dirette', campi: {
     etichetta: 'Etichetta', link: 'Link YouTube', copertina: 'Copertina',
-    condivisione: 'Consenti condivisione' } },
+    condivisione: 'Consenti condivisione', pubblico: 'Link pubblico' } },
   contatti: { tab: 'Contatti', campi: {
     nome: 'Nome', cognome: 'Cognome', ruolo: 'Ruolo', telefono: 'Telefono',
     cellulare: 'Cellulare', email: 'Email', indirizzo: 'Indirizzo',
@@ -93,6 +93,7 @@ function valore(campo, v) {
   if (campo === 'icone') {
     return (Array.isArray(v) ? v : []).map(function (k) { return ICONE[k] || k; }).join(', ');
   }
+  if (campo === 'pubblico') return v ? 'Sì' : 'No';
   if (typeof v === 'boolean') return v ? 'Sì' : '';
   if (v === null || v === undefined) return '';
   return v;

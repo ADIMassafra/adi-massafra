@@ -22,7 +22,7 @@ export interface Hymn {
 }
 export interface Diretta {
   codice: string; etichetta: string; link: string; aggiornato: string;
-  copertina: string; condivisione: boolean;
+  copertina: string; condivisione: boolean; pubblico: boolean;
 }
 export interface Contact {
   codice: string; nome: string; cognome: string; ruolo: string; telefono: string;

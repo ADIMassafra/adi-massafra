@@ -53,7 +53,12 @@ export default async function handler(req, res) {
     const pagineNonScritte = sheet.ok && o.sezione === "ebook"
       && o.dati && Object.prototype.hasOwnProperty.call(o.dati, "pagine")
       && !sheetPersistedPagine(sheet);
-    if (pagineNonScritte) {
+    const pubblicoNonScritto = sheet.ok && o.sezione === "dirette"
+      && o.dati && Object.prototype.hasOwnProperty.call(o.dati, "pubblico")
+      && !(Array.isArray(sheet.campiScritti) && sheet.campiScritti.includes("pubblico"));
+    if (pubblicoNonScritto) {
+      errors.push("dirette: spunta Link pubblico non ancora nel foglio Google: aggiorna il codice in Apps Script (Codice.gs) e fai una nuova distribuzione, poi sincronizza di nuovo");
+    } else if (pagineNonScritte) {
       errors.push("ebook: pagine non ancora nel foglio Google: aggiorna il codice in Apps Script (Codice.gs) e fai una nuova distribuzione, poi sincronizza di nuovo");
     } else if (sheet.ok) { synced++; await clearOverride(sb, o.sezione, o.codice); }
     else errors.push(`${o.sezione}: ${sheet.error}`);

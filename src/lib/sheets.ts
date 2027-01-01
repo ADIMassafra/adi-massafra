@@ -168,11 +168,20 @@ export async function loadContents(): Promise<Contents> {
       cartella: get(r, 'Cartella') || 'Inni di Lode', accordi: get(r, 'Accordi'),
       tonalita: get(r, 'Tonalità', 'Tonalita'), trasposizione: Number(get(r, 'Trasposizione')) || 0,
     })).filter((h) => h.titolo), overrides, 'cantici').sort((a, b) => a.numero - b.numero),
-    dirette: applyOverrides(dirette.map((r, i) => ({
-      codice: get(r, 'Codice') || `diretta-${i}`, etichetta: get(r, 'Etichetta'),
-      link: get(r, 'Link YouTube', 'Link'), aggiornato: get(r, 'Aggiornato'),
-      copertina: get(r, 'Copertina'), condivisione: yes(get(r, 'Consenti condivisione')),
-    })).filter((d) => d.etichetta || d.codice === 'copertina-dirette'), overrides, 'dirette'),
+    dirette: applyOverrides(dirette.map((r, i) => {
+      const codice = get(r, 'Codice') || `diretta-${i}`;
+      const etichetta = get(r, 'Etichetta');
+      const pubblicoRaw = get(r, 'Link pubblico');
+      return {
+        codice, etichetta,
+        link: get(r, 'Link YouTube', 'Link'), aggiornato: get(r, 'Aggiornato'),
+        copertina: get(r, 'Copertina'), condivisione: yes(get(r, 'Consenti condivisione')),
+        // Spunta «Link pubblico»: Sì/No nel foglio. Se la colonna è
+        // ancora vuota, default: Predica pubblica, Culto privato.
+        pubblico: pubblicoRaw ? yes(pubblicoRaw)
+          : codice === 'predica' || etichetta.trim().toLowerCase().startsWith('predica della parola'),
+      };
+    }).filter((d) => d.etichetta || d.codice === 'copertina-dirette'), overrides, 'dirette'),
     contatti: applyOverrides(contatti.map((r, i) => ({
       codice: get(r, 'Codice') || `contatto-${i}`, nome: get(r, 'Nome'), cognome: get(r, 'Cognome'),
       ruolo: get(r, 'Ruolo'), telefono: get(r, 'Telefono'), cellulare: get(r, 'Cellulare'),

@@ -1814,8 +1814,9 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
   // e la sua miniatura non sarebbe visibile. Se il link Predica manca
   // o cambia, la copertina segue da sola; senza link Predica resta la
   // copertina manuale inserita dalla galleria.
-  const predica = items.find((d) => d.codice === 'predica'
-    || d.etichetta.trim().toLowerCase().startsWith('predica della parola'));
+  const pubblici = items.filter((d) => d.codice !== 'copertina-dirette' && d.pubblico && youtubeId(d.link));
+  const predica = pubblici.find((d) => d.codice === 'predica'
+    || d.etichetta.trim().toLowerCase().startsWith('predica della parola')) || pubblici[0];
   const predicaId = predica ? youtubeId(predica.link) : '';
   const cover = predicaId
     ? `https://i.ytimg.com/vi/${predicaId}/maxresdefault.jpg`
