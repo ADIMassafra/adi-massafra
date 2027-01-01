@@ -775,7 +775,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   {'Vuoi rimuovere proprio questa persona dall\'app?'}
                 </p>
                 <p id="member-remove-consequence" className="admin-desc">
-                  Perde subito l’accesso all’app e le notifiche.
+                  Viene cancellato tutto: account, dispositivo e notifiche. Per rientrare dovrà rifare Primo accesso e attendere una nuova autorizzazione.
                 </p>
                 <div className="member-remove-actions">
                   {/* Annulla chiude e basta: nessuna chiamata, nessuna rimozione. */}

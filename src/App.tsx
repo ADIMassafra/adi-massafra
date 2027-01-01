@@ -30,7 +30,7 @@ const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateS
 // nuovo membro vede Novità solo per contenuti inseriti dopo il suo
 // primo accesso autorizzato; contenuti già presenti niente badge.
 // Punto zero preservato anche se un dispositivo riapre dopo.
-const BASELINE_VERSION = '2027-01-01-1943-punto-zero';
+const BASELINE_VERSION = '2027-01-01-2128-punto-zero';
 
 function useSeen(contents: Contents, loadedOk: boolean, email: string, allowed: boolean) {
   const [state, setState] = useState<SeenState | null>(null);

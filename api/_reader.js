@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "crypto";
-import { adminClient, removePushForEmail, sendToOwnerAndCollaborators, setPushRoleForEmail } from "./_push.js";
+import { adminClient, removePushForEmail, resetAllPushExceptOwner, sendToOwnerAndCollaborators, setPushRoleForEmail } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
@@ -8,6 +8,7 @@ const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
 // 5 lucchetto controllo). Condividere un id farebbe cancellare
 // i lettori dalle iscrizioni e viceversa.
 const STATE_ID = 6;
+export const DEVICE_RESET_VERSION = "2027-01-01-2128";
 
 const cleanEmail = (value) => String(value || "").trim().toLowerCase();
 export const validEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail(value));
@@ -172,7 +173,7 @@ async function readState(sb) {
   const roles = data?.seen?.roles && typeof data.seen.roles === "object" ? data.seen.roles : {};
   const revokedAdmins = Array.isArray(data?.seen?.revokedAdmins)
     ? data.seen.revokedAdmins.map(cleanEmail).filter(Boolean) : [];
-  return { readers, profiles, requests, readerWatch, roles, revokedAdmins, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  return { readers, profiles, requests, readerWatch, roles, revokedAdmins, deviceResetVersion: data?.seen?.deviceResetVersion || null, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -191,17 +192,18 @@ async function updateState(mutator) {
       roles: structuredClone(state.roles || {}),
       revokedAdmins: [...(state.revokedAdmins || [])],
     };
-    const result = mutator(readers, profiles, requests, readerWatch, roleState);
+    const meta = { deviceResetVersion: state.deviceResetVersion || null };
+    const result = mutator(readers, profiles, requests, readerWatch, roleState, meta);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -245,9 +247,36 @@ async function notifyNewRequest(email, nome, cognome) {
   }
 }
 
+// Reset una tantum di tutti i dispositivi tranne quelli di Ezio
+// (2027-01-01): legami dispositivo dei membri azzerati e push di
+// tutti gli altri cancellate. Membri, ruoli e richieste restano;
+// al prossimo accesso ogni membro ricollega il suo dispositivo e
+// le push si riattivano riaprendo l'app. Ezio non ha legame a un
+// solo dispositivo e le sue push owner restano intatte.
+export async function resetAllDevicesExceptOwner() {
+  const sb = adminClient();
+  const state = await readState(sb);
+  if (state.deviceResetVersion === DEVICE_RESET_VERSION) {
+    return { alreadyDone: true, readerDevicesReset: 0, pushRemoved: 0, pushKeptOwner: 0 };
+  }
+  const push = await resetAllPushExceptOwner();
+  const readerDevicesReset = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
+    if (meta.deviceResetVersion === DEVICE_RESET_VERSION) return { skipWrite: true, value: 0 };
+    let count = 0;
+    for (const [email, record] of Object.entries(readers)) {
+      if (email === OWNER_EMAIL) continue;
+      if (record?.deviceHash) { record.deviceHash = null; readers[email] = record; count += 1; }
+    }
+    meta.deviceResetVersion = DEVICE_RESET_VERSION;
+    return { value: count };
+  });
+  return { alreadyDone: false, readerDevicesReset, pushRemoved: push.removed, pushKeptOwner: push.keptOwner };
+}
+
 export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   const auth = await requireUser(req);
   if (auth.error) return auth;
+  await resetAllDevicesExceptOwner().catch((e) => console.error("reset dispositivi:", e?.message || e));
   const device = String(deviceId || "").trim();
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(device)) {
     return { error: "dispositivo non riconosciuto", status: 400, code: "device" };
@@ -779,12 +808,45 @@ export async function removeMember(auth, rawEmail) {
   const result = await removeReader(email);
   if (result.error) return result;
   await removePushForEmail(email).catch((e) => console.error("push cleanup:", e?.message || e));
-  return result;
+  // Cancellazione completa: account Supabase e vecchia riga
+  // collaboratore. Solo dopo si toglie la revoca temporanea, così
+  // la stessa email può rifare Primo accesso come nuova persona e
+  // attendere una nuova autorizzazione, senza rientrare da sola
+  // come collaboratore dalla vecchia riga.
+  const sb = adminClient();
+  let cleanupOk = true;
+  try {
+    const { error } = await sb.from("admin_users").delete().ilike("email", email);
+    if (error) throw error;
+  } catch (e) { cleanupOk = false; console.error("rimozione admin_users:", e?.message || e); }
+  try {
+    let user = null;
+    for (let page = 1; page <= 20 && !user; page += 1) {
+      const { data, error } = await sb.auth.admin.listUsers({ page, perPage: 1000 });
+      if (error) throw error;
+      user = (data?.users || []).find((value) => cleanEmail(value.email) === email) || null;
+      if (!data?.users?.length || data.users.length < 1000) break;
+    }
+    if (user) {
+      const { error } = await sb.auth.admin.deleteUser(user.id);
+      if (error) throw error;
+    }
+  } catch (e) { cleanupOk = false; console.error("rimozione account:", e?.message || e); }
+  if (cleanupOk) {
+    await updateState((readers, profiles, requests, readerWatch, roleState) => {
+      const before = roleState.revokedAdmins.length;
+      roleState.revokedAdmins = roleState.revokedAdmins.filter((value) => value !== email);
+      return roleState.revokedAdmins.length === before
+        ? { skipWrite: true, value: true } : { value: true };
+    }).catch((e) => { cleanupOk = false; console.error("rimozione revoca:", e?.message || e); });
+  }
+  return { ...result, accountDeleted: cleanupOk };
 }
 
 // Segnale anonimo per Muse: cambia solo a ogni nuova richiesta.
 // Non espone nomi, email, numero o orario delle richieste.
 export async function readerWatchFingerprint() {
+  await resetAllDevicesExceptOwner().catch((e) => console.error("reset dispositivi:", e?.message || e));
   const sb = adminClient();
   const { readerWatch } = await readState(sb);
   const seq = Number(readerWatch?.seq) || 0;

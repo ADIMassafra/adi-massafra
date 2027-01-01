@@ -171,6 +171,44 @@ export async function removePushForEmail(rawEmail) {
   return { removed: ids.length };
 }
 
+// Reset una tantum dispositivi (2027-01-01): cancella ogni
+// iscrizione push tranne quelle identificate come Ezio (owner).
+// Iscrizioni senza proprietario verificato non sono dispositivi di
+// Ezio autorizzati e vengono tolte come nella pulizia abituale.
+// Ruoli/elenco collaboratori restano: chi è ancora autorizzato si
+// ricollega riaprendo l'app.
+export async function resetAllPushExceptOwner() {
+  const sb = adminClient();
+  const [{ data: subs, error }, { registry }] = await Promise.all([
+    sb.from("push_subscriptions").select("id,endpoint"),
+    readPushRegistry(sb),
+  ]);
+  if (error) throw error;
+  const keepKeys = new Set();
+  const removeIds = [];
+  for (const sub of subs || []) {
+    const key = pushEndpointKey(sub.endpoint);
+    const entry = registry.subscriptions[key];
+    if (entry?.role === "owner" && cleanEmail(entry?.email) === OWNER_EMAIL) keepKeys.add(key);
+    else removeIds.push(sub.id);
+  }
+  if (removeIds.length) {
+    const { error: deleteError } = await sb.from("push_subscriptions").delete().in("id", removeIds);
+    if (deleteError) throw deleteError;
+  }
+  await updatePushRegistry((next) => {
+    let changed = false;
+    for (const [key, entry] of Object.entries(next.subscriptions)) {
+      if (!(entry?.role === "owner" && cleanEmail(entry?.email) === OWNER_EMAIL)) {
+        delete next.subscriptions[key];
+        changed = true;
+      }
+    }
+    return changed ? { value: true } : { skipWrite: true, value: true };
+  });
+  return { removed: removeIds.length, keptOwner: keepKeys.size };
+}
+
 export function isAuthorizedPushEntry(entry, readers, collaborators) {
   if (!entry || typeof entry !== "object") return false;
   const email = cleanEmail(entry.email);
