@@ -1,4 +1,5 @@
 import { adminClient, cleanupUnauthorizedPush, sendToAll } from "./_push.js";
+import { cleanupPastProgrammes } from "./_cleanup.js";
 
 // Controllo novità condiviso: chiamato ogni 10 secondi da Supabase
 // pg_cron (novità inserite dall'app Muse/foglio) e subito al
@@ -119,15 +120,21 @@ export async function runCheck() {
     // più autorizzato (o non lo è mai stato), così non restano nel
     // database in attesa della prossima novità.
     const pushCleanup = await cleanupUnauthorizedPush().catch((e) => ({ error: String(e?.message || e) }));
+    // Pulizia Programmi passati: una volta al giorno dopo le 00:05
+    // Europe/Rome, dentro questo stesso lock (niente job duplicati
+    // delle app Muse sullo stesso foglio). Un suo errore non deve
+    // bloccare le notifiche: resta registrato e riprova più tardi.
+    const programmeCleanup = await cleanupPastProgrammes(sb)
+      .catch((e) => ({ ok: false, error: String(e?.message || e) }));
     const { items, news } = await collect(sb);
     const { data: state } = await sb.from("push_state").select("seen").eq("id", 1).maybeSingle();
     const seen = state?.seen || null;
     await sb.from("push_state").upsert({ id: 1, seen: items, aggiornato_il: new Date().toISOString() });
-    if (!seen) return { ok: true, baseline: true, items: Object.keys(items).length, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 } };
+    if (!seen) return { ok: true, baseline: true, items: Object.keys(items).length, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 }, programmeCleanup };
     const fresh = news.filter((n) => seen[n.key] !== n.aggiornato);
-    if (!fresh.length) return { ok: true, news: 0, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 } };
+    if (!fresh.length) return { ok: true, news: 0, pushCleanup: { removedUnauthorized: pushCleanup.removedUnauthorized || 0 }, programmeCleanup };
     const result = await sendToAll(payloadFor(fresh));
-    return { ok: true, news: fresh.length, ...result };
+    return { ok: true, news: fresh.length, programmeCleanup, ...result };
   } finally { await releaseLock(sb); }
 }
 
