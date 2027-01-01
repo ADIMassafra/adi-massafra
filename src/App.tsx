@@ -12,6 +12,7 @@ import { registerParticipation, requestMusicistiProof, saveOverride, saveTraspos
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import { storedPasskey, verifyPasskey } from './lib/passkey';
 import { getDeviceId } from './lib/device';
+import { applyPuntoZero, isNewItem, markSeen, migratedSeenState, newSeenState, snapshotSeen, type SeenState } from './lib/seen';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, removePushRegistration, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
 import { hasInstallPrompt, isAndroidDevice, isIOSDevice, promptInstall, subscribeInstallPrompt, wasInstalled } from './lib/install';
@@ -24,37 +25,58 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const fmtDateShort = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-// Punto zero dichiarato da Ezio il 2027-01-01 alle 19:02: al primo
-// caricamento riuscito con questa versione, tutti i contenuti già
-// presenti sono considerati visti (nessun badge Novità, nessun
-// puntino rosso). Solo inserimenti/modifiche successive mostrano
-// il badge Novità, salvo diversa indicazione di Ezio. Per un nuovo
-// punto zero basta cambiare questa versione.
+// Punto zero dichiarato da Ezio il 2027-01-01 alle 19:02.
+// Badge per utente su questo dispositivo (vedi lib/seen.ts):
+// nuovo membro vede Novità solo per contenuti inseriti dopo il suo
+// primo accesso autorizzato; contenuti già presenti niente badge.
+// Punto zero preservato anche se un dispositivo riapre dopo.
 const BASELINE_VERSION = '2027-01-01-1902-punto-zero';
 
-function useSeen(contents: Contents, loadedOk: boolean) {
-  const [seen, setSeen] = useState<Record<string, string>>(() => {
-    try { return JSON.parse(localStorage.getItem('adi-seen') || '{}'); } catch { return {}; }
-  });
-  const [baselineReady, setBaselineReady] = useState(
-    () => localStorage.getItem('adi-baseline') === BASELINE_VERSION,
-  );
-  useEffect(() => { localStorage.setItem('adi-seen', JSON.stringify(seen)); }, [seen]);
+function useSeen(contents: Contents, loadedOk: boolean, email: string, allowed: boolean) {
+  const [state, setState] = useState<SeenState | null>(null);
+  const stateEmail = useRef('');
   useEffect(() => {
-    if (!loadedOk || baselineReady) return;
-    const base: Record<string, string> = {};
+    const key = email.trim().toLowerCase();
+    if (!allowed || !key || stateEmail.current === key) return;
+    stateEmail.current = key;
+    let next: SeenState | null = null;
+    try {
+      const raw = localStorage.getItem(`adi-seen-v2:${key}`);
+      if (raw) next = applyPuntoZero(JSON.parse(raw) as SeenState, BASELINE_VERSION);
+    } catch { next = null; }
+    if (!next) {
+      // Migrazione una tantum dal vecchio stato globale del
+      // dispositivo: lo eredita solo il primo utente dopo
+      // l'aggiornamento; gli altri partono dal loro primo accesso.
+      const legacyBaseline = localStorage.getItem('adi-baseline');
+      const legacySeenRaw = localStorage.getItem('adi-seen');
+      if ((legacyBaseline || legacySeenRaw) && !localStorage.getItem('adi-seen-v2-claimed')) {
+        let legacySeen: Record<string, string> = {};
+        try { legacySeen = JSON.parse(legacySeenRaw || '{}'); } catch { legacySeen = {}; }
+        next = migratedSeenState(BASELINE_VERSION, legacySeen);
+        localStorage.setItem('adi-seen-v2-claimed', '1');
+      } else {
+        next = newSeenState(BASELINE_VERSION, new Date().toISOString());
+      }
+    }
+    setState(next);
+  }, [allowed, email]);
+  useEffect(() => {
+    if (!state || !stateEmail.current) return;
+    try { localStorage.setItem(`adi-seen-v2:${stateEmail.current}`, JSON.stringify(state)); } catch { /* ignore */ }
+  }, [state]);
+  useEffect(() => {
+    if (!state || state.snapshotReady || !loadedOk) return;
     const all = [...contents.programmi, ...contents.comunicazioni, ...contents.ebook, ...contents.cantici, ...contents.dirette, ...contents.contatti, ...contents.social];
-    for (const i of all) base[i.codice] = i.aggiornato;
-    if (contents.immagineSocialAggiornato) base['immagine-social'] = contents.immagineSocialAggiornato;
-    localStorage.setItem('adi-baseline', BASELINE_VERSION);
-    setSeen(base);
-    setBaselineReady(true);
-  }, [contents, loadedOk, baselineReady]);
+    const items = contents.immagineSocialAggiornato
+      ? [...all, { codice: 'immagine-social', aggiornato: contents.immagineSocialAggiornato }]
+      : all;
+    setState((s) => (s ? snapshotSeen(s, items) : s));
+  }, [contents, loadedOk, state]);
   const isNew = useCallback((codice: string, aggiornato: string) =>
-    baselineReady && Boolean(aggiornato) && aggiornato !== 'default' && seen[codice] !== aggiornato,
-  [baselineReady, seen]);
+    isNewItem(state, codice, aggiornato), [state]);
   const mark = useCallback((codice: string, aggiornato: string) =>
-    setSeen((s) => (s[codice] === aggiornato ? s : { ...s, [codice]: aggiornato })), []);
+    setState((s) => (s ? markSeen(s, codice, aggiornato) : s)), []);
   return { isNew, mark };
 }
 
@@ -95,7 +117,7 @@ export default function App() {
   const [lockOpen, setLockOpen] = useState(false);
   const pendingUnlock = useRef<(() => void) | null>(null);
   const [preview, setPreview] = useState(() => currentParams().get('anteprima') === '1');
-  const { isNew, mark } = useSeen(contents, loadedOk);
+  const { isNew, mark } = useSeen(contents, loadedOk, accessEmail, accessState === 'allowed');
   const [, setTick] = useState(0);
 
   const load = useCallback(async () => {
