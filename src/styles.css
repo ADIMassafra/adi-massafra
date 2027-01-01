@@ -852,3 +852,8 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .ebook-controls a{display:inline-flex;align-items:center;justify-content:center;
   padding:.375rem .75rem;font-size:.875rem;font-weight:600;color:var(--text);
   background:var(--surface);border:1px solid var(--border);border-radius:999px;text-decoration:none}
+
+/* Accesso responsabili / Impostazioni: scritta piccola in basso
+   al centro in ogni menù, come in home (Ezio, 2027-01-01). */
+.accesso-footer{display:flex;justify-content:center;margin-top:1.75rem}
+.accesso-footer .accesso{margin-top:0}

@@ -116,6 +116,7 @@ export default function App() {
   const [adminUnlocked, setAdminUnlocked] = useState(false);
   const [lockOpen, setLockOpen] = useState(false);
   const pendingUnlock = useRef<(() => void) | null>(null);
+  const unlockScroll = useRef(0);
   const [preview, setPreview] = useState(() => currentParams().get('anteprima') === '1');
   const { isNew, mark } = useSeen(contents, loadedOk, accessEmail, accessState === 'allowed');
   const [, setTick] = useState(0);
@@ -313,6 +314,7 @@ export default function App() {
     // Lo sblocco è richiesto da «Accesso responsabili» in home e
     // dall'uscita dall'anteprima: finché non riesce, si resta lettori.
     setAdminUnlocked(false);
+    unlockScroll.current = window.scrollY;
     pendingUnlock.current = after;
     setLockOpen(true);
   };
@@ -415,6 +417,16 @@ export default function App() {
       )}
       {view === 'admin' && isAdmin && adminUnlocked && <Admin contents={contents} onSaved={() => void load()} />}
 
+      {/* Scritta piccola in basso al centro, come in home, in ogni
+          menù e sottomenù: sblocca sul posto restando nella stessa
+          pagina; da sbloccato diventa «Impostazioni». Visibilità
+          come in home (anche i lettori la vedono). */}
+      {view !== 'home' && view !== 'admin' && (
+        <div className="accesso-footer">
+          <button className="link-btn accesso" onClick={onAdminAccess}>{showAdmin ? 'Impostazioni' : 'Accesso responsabili'}</button>
+        </div>
+      )}
+
       {view === 'home' && <InstallBanner />}
 
       {lockOpen && adminEmail && (
@@ -422,6 +434,8 @@ export default function App() {
           onSuccess={() => {
             setLockOpen(false); setAdminUnlocked(true);
             const after = pendingUnlock.current; pendingUnlock.current = null; after?.();
+            // Sblocco sul posto: stessa pagina, stessa posizione.
+            requestAnimationFrame(() => window.scrollTo(0, unlockScroll.current));
           }}
           onCancel={() => { setLockOpen(false); pendingUnlock.current = null; }} />
       )}
