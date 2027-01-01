@@ -683,8 +683,26 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
           <div className="member-actions">
             {copyEmailButton(membroSel.email, 'member-action')}
             <button type="button" className="member-action"
-              disabled={lettoriBusy || membroSel.role !== 'reader' || !membroSel.deviceRegistered}
+              disabled={lettoriBusy}
               onClick={async () => {
+                // Mai un pulsante morto: se il reset non si può fare,
+                // toccandolo si legge subito il perché.
+                if (membroSel.role === 'owner') {
+                  setLettoriMsg(''); setLettoriError('Da qui non si può resettare.');
+                  return;
+                }
+                if (membroSel.role !== 'reader') {
+                  setLettoriMsg('');
+                  setLettoriError(membroSel.role === 'pastor'
+                    ? 'È il Pastore: entra da più dispositivi, quindi Reset dispositivo non serve.'
+                    : 'È un collaboratore: entra da più dispositivi, quindi Reset dispositivo non serve.');
+                  return;
+                }
+                if (!membroSel.deviceRegistered) {
+                  setLettoriMsg('');
+                  setLettoriError('Nessun dispositivo collegato: deve prima entrare nell’app; il primo accesso collegherà il suo dispositivo. Dopo, Reset dispositivo si potrà usare per cambiarlo.');
+                  return;
+                }
                 if (!confirm(`Reset dispositivo per ${membroSel.email}? Il vecchio dispositivo non potrà più entrare e il nuovo primo accesso collegherà il nuovo dispositivo.`)) return;
                 setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
                 try {
@@ -693,7 +711,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 } catch (e) {
                   setLettoriError(e instanceof Error ? e.message : 'Reset non riuscito: riprova.');
                 } finally { setLettoriBusy(false); }
-              }}><RotateCcw size={16} aria-hidden /> Reset dispositivo</button>
+              }}><RotateCcw size={16} aria-hidden /> {lettoriBusy ? 'Attendi…' : 'Reset dispositivo'}</button>
             {/* Apre solo la finestra di conferma: qui non si rimuove
                 ancora nessuno, serve il «Rimuovi» della finestra. */}
             <button type="button" className="member-action danger"
@@ -737,7 +755,9 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                   ? actorRank > targetRank(membroSel.role)
                     ? 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Con Rimuovi perde subito accesso e notifiche.'
                     : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo possono rimuovere solo Ezio e il Pastore.'
-                  : 'Da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'}
+                  : membroSel.deviceRegistered
+                    ? 'Dispositivo collegato: da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'
+                    : 'Nessun dispositivo collegato: deve prima entrare nell’app e il primo accesso collegherà il suo dispositivo.'}
           </p>
           {rimozioneDaConfermare && (
             <div className="member-remove-overlay"

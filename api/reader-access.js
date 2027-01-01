@@ -1,5 +1,5 @@
 import {
-  actorRole, addReader, approveReader, checkReaderAccess, listMembers, listProfiles, listReaders, listRequests,
+  actorRole, addReader, approveReader, canResetDevice, checkReaderAccess, listMembers, listProfiles, listReaders, listRequests,
   rejectReader, removeMember, requireUser, resetReaderDevice, saveOwnProfile, setMemberRole, signUpReader,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
@@ -63,8 +63,17 @@ export default async function handler(req, res) {
     if (action === "reset-device") {
       const target = String(req.body?.email || "").trim().toLowerCase();
       const member = (await listMembers(auth)).find((m) => m.email === target);
-      if (member && member.role !== "reader") {
+      if (!member) {
+        return res.status(404).json({ ok: false, error: "Membro non trovato." });
+      }
+      if (!canResetDevice(actor, member.role)) {
         return res.status(409).json({ ok: false, error: "Entra da più dispositivi: il reset non serve." });
+      }
+      if (!member.deviceRegistered) {
+        return res.status(409).json({
+          ok: false,
+          error: "Nessun dispositivo collegato: deve prima entrare nell’app; il primo accesso collegherà il suo dispositivo.",
+        });
       }
     }
     const result = action === "approve"

@@ -66,6 +66,14 @@ export function canRemoveMember(actorRole, targetRole) {
   return memberRank(actorRole) > memberRank(targetRole) && memberRank(actorRole) >= 2;
 }
 
+// Reset dispositivo: solo membri semplici (un solo dispositivo),
+// gestiti da Ezio, Pastore o collaboratori. Pastore e
+// collaboratori entrano da più dispositivi e non si resettano;
+// Ezio non si resetta mai.
+export function canResetDevice(actorRole, targetRole) {
+  return targetRole === "reader" && memberRank(actorRole) >= 2;
+}
+
 // Nome e cognome scritti al primo accesso: li vede solo il
 // proprietario e collaboratori, negli elenchi Membri/Collaboratori autorizzati.
 export const cleanName = (value) => String(value || "").replace(/\s+/g, " ").trim().slice(0, 60);

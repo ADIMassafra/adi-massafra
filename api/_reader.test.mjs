@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canRemoveMember, canSetRole, effectiveAdminRole, mergeMembers, OWNER_EMAIL,
+  canRemoveMember, canResetDevice, canSetRole, effectiveAdminRole, mergeMembers, OWNER_EMAIL,
 } from "./_reader.js";
 import { isAuthorizedPushEntry } from "./_push.js";
 
@@ -90,6 +90,18 @@ test("gerarchia rimozione: Ezio tutti, Pastore collaboratori e membri, collabora
   assert.equal(canRemoveMember("collaborator", "owner"), false);
   assert.equal(canRemoveMember("reader", "reader"), false);
   assert.equal(canRemoveMember("owner", "owner"), false);
+});
+
+test("reset dispositivo: Ezio, Pastore e collaboratori solo sui membri semplici", () => {
+  assert.equal(canResetDevice("owner", "reader"), true);
+  assert.equal(canResetDevice("pastor", "reader"), true);
+  assert.equal(canResetDevice("collaborator", "reader"), true);
+  assert.equal(canResetDevice("reader", "reader"), false);
+  assert.equal(canResetDevice("owner", "collaborator"), false);
+  assert.equal(canResetDevice("owner", "pastor"), false);
+  assert.equal(canResetDevice("owner", "owner"), false);
+  assert.equal(canResetDevice("pastor", "collaborator"), false);
+  assert.equal(canResetDevice("collaborator", "collaborator"), false);
 });
 
 test("ruolo effettivo: server roles vincono, revoca chiude la vecchia riga", () => {
