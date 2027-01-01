@@ -4,7 +4,7 @@ import {
   applyPuntoZero, isNewItem, markSeen, migratedSeenState, newSeenState, snapshotSeen,
 } from "./seen.ts";
 
-const V = "2027-01-01-1915-punto-zero";
+const V = "2027-01-01-1918-punto-zero";
 const before = "2027-01-01T10:00:00.000Z";
 const after = "2027-01-02T10:00:00.000Z";
 
@@ -33,9 +33,9 @@ test("inserito dopo primo accesso ma durante caricamento: badge", () => {
 test("punto zero preservato anche riaprendo dopo: prima niente, dopo badge", () => {
   const s = migratedSeenState(V, {});
   assert.equal(isNewItem(s, "prima", "2027-01-01T18:01:00+01:00"), false);
-  assert.equal(isNewItem(s, "dopo", "2027-01-01T19:16:00+01:00"), true);
-  const tapped = markSeen(s, "dopo", "2027-01-01T19:16:00+01:00");
-  assert.equal(isNewItem(tapped, "dopo", "2027-01-01T19:16:00+01:00"), false);
+  assert.equal(isNewItem(s, "dopo", "2027-01-01T19:19:00+01:00"), true);
+  const tapped = markSeen(s, "dopo", "2027-01-01T19:19:00+01:00");
+  assert.equal(isNewItem(tapped, "dopo", "2027-01-01T19:19:00+01:00"), false);
 });
 
 test("nuovo punto zero sposta baseline senza perdere tocchi", () => {

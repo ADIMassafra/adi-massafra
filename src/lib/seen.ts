@@ -14,7 +14,7 @@ export interface SeenState {
   seen: Record<string, string>;
 }
 
-export const PUNTO_ZERO_AT = '2027-01-01T19:15:00+01:00';
+export const PUNTO_ZERO_AT = '2027-01-01T19:18:00+01:00';
 
 const time = (value: string) => {
   const t = Date.parse(value);

@@ -25,12 +25,12 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const fmtDateShort = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-// Punto zero dichiarato da Ezio il 2027-01-01 alle 19:15.
+// Punto zero dichiarato da Ezio il 2027-01-01 alle 19:18.
 // Badge per utente su questo dispositivo (vedi lib/seen.ts):
 // nuovo membro vede Novità solo per contenuti inseriti dopo il suo
 // primo accesso autorizzato; contenuti già presenti niente badge.
 // Punto zero preservato anche se un dispositivo riapre dopo.
-const BASELINE_VERSION = '2027-01-01-1915-punto-zero';
+const BASELINE_VERSION = '2027-01-01-1918-punto-zero';
 
 function useSeen(contents: Contents, loadedOk: boolean, email: string, allowed: boolean) {
   const [state, setState] = useState<SeenState | null>(null);
