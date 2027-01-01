@@ -79,10 +79,10 @@ async function requestSignedUploads(codice: string, count: number): Promise<Sign
   if (!supabase) throw new Error('Supabase non configurato');
   const { data: { session } } = await supabase.auth.getSession();
   if (!session) throw new Error('Accedi di nuovo come responsabile, poi riprova.');
-  const res = await fetch('/api/upload-ebook-pages', {
+  const res = await fetch('/api/upload-cover', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-    body: JSON.stringify({ codice, count }),
+    body: JSON.stringify({ action: 'ebook-pages', codice, count }),
   });
   const body = await res.json().catch(() => ({})) as {
     ok?: boolean; uploads?: SignedUpload[]; error?: string;
