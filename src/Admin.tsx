@@ -7,6 +7,10 @@ import ElencoIscritti, { type Iscrizione } from './Iscritti';
 import { currentParams, updateNav } from './lib/nav';
 import type { Cancellazione } from './lib/supabase';
 import { enrollPasskey, passkeySupported, platformAuthenticatorAvailable, removePasskey, storedPasskey } from './lib/passkey';
+import {
+  EBOOK_MAX_TOTAL_PAGES, ebookExistingPagesForAppend, parsePagine,
+} from './lib/ebook';
+import { uploadEbookPdf } from './lib/ebookPdf';
 
 const OWNER_EMAIL = 'ezio91282@gmail.com';
 
@@ -75,7 +79,10 @@ const SECTIONS: { id: string; label: string; fields: Field[]; title: (i: Record<
   },
   {
     id: 'ebook', label: 'Ebook Classe Biblica',
-    fields: [{ name: 'titolo', label: 'Titolo' }, { name: 'link', label: 'Link Canva (solo visualizzazione)' }],
+    fields: [
+      { name: 'titolo', label: 'Titolo' },
+      { name: 'link', label: 'Link Canva (solo visualizzazione)', optional: '(facoltativo)' },
+    ],
     title: (i) => String(i.titolo ?? ''),
   },
   {
@@ -1007,14 +1014,74 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
   onDone: () => void; onCancel: () => void;
 }) {
   const section = SECTIONS.find((s) => s.id === sectionId) ?? SECTIONS[0];
-  const [editing, setEditing] = useState<Record<string, unknown>>({ ...initial });
+  const [editing, setEditing] = useState<Record<string, unknown>>(() => (
+    section.id === 'ebook'
+      ? { ...initial, pagine: parsePagine(initial.pagine) }
+      : { ...initial }
+  ));
   const [msg, setMsg] = useState('');
+  const [saving, setSaving] = useState(false);
+  // Ebook PDF: caricamento pagine (solo responsabili, l'editor si
+  // vede solo da responsabili e il server ricontrolla il ruolo).
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfMsg, setPdfMsg] = useState('');
+  const pdfMode = useRef<'carica' | 'aggiungi' | 'sostituisci'>('carica');
+  const pdfInput = useRef<HTMLInputElement>(null);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => { ref.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, []);
-  const save = async () => {
+  const ebookPagine = section.id === 'ebook' ? parsePagine(editing.pagine) : [];
+  // Per Etica Biblica senza pagine salvate, quelle presenti sono le
+  // 30 incluse nell'app: «Aggiungi» le conserva davanti alle nuove.
+  const ebookPaginePresenti = section.id === 'ebook'
+    ? ebookExistingPagesForAppend({
+      codice: initial.codice, titolo: initial.titolo, pagine: ebookPagine,
+    })
+    : [];
+  const scegliPdf = (mode: 'carica' | 'aggiungi' | 'sostituisci') => {
+    if (mode === 'sostituisci'
+      && !confirm('Sostituire tutte le pagine attuali con quelle del nuovo PDF?')) return;
+    pdfMode.current = mode;
+    pdfInput.current?.click();
+  };
+  const caricaPdf = async (file: File) => {
+    const mode = pdfMode.current;
+    setMsg('');
+    setPdfBusy(true);
+    setPdfMsg('Apertura del PDF…');
     try {
+      const codice = String(editing.codice || `ebook-${Date.now().toString(36)}`);
+      const maxPages = mode === 'aggiungi'
+        ? EBOOK_MAX_TOTAL_PAGES - ebookPaginePresenti.length
+        : undefined;
+      const urls = await uploadEbookPdf(file, codice, setPdfMsg, maxPages);
+      const pagine = mode === 'aggiungi' ? [...ebookPaginePresenti, ...urls] : urls;
+      setEditing((prev) => ({ ...prev, pagine }));
+      setPdfMsg(mode === 'aggiungi'
+        ? `Aggiunte ${urls.length} pagine (totale ${pagine.length}). Premi «Salva ebook» per pubblicarle.`
+        : `Caricate ${urls.length} pagine. Premi «Salva ebook» per pubblicarle.`);
+    } catch (e) {
+      setPdfMsg('');
+      setMsg(e instanceof Error ? e.message : 'Caricamento del PDF non riuscito: riprova.');
+    } finally {
+      setPdfBusy(false);
+      if (pdfInput.current) pdfInput.current.value = '';
+    }
+  };
+  const save = async () => {
+    if (pdfBusy || saving) return;
+    try {
+      if (section.id === 'ebook' && !String(editing.titolo ?? '').trim()) {
+        setMsg('Scrivi il titolo dell’ebook, poi salva.');
+        return;
+      }
+      setSaving(true);
       const codice = String(editing.codice || `${section.id}-${Date.now().toString(36)}`);
       const { codice: _c, aggiornato: _a, predefinito: _p, ...dati } = editing;
+      if (section.id === 'ebook') {
+        dati.titolo = String(dati.titolo ?? '').trim();
+        dati.link = String(dati.link ?? '').trim();
+        dati.pagine = ebookPagine;
+      }
       if (section.id === 'cantici') dati.numero = Number(dati.numero) || 0;
       if (section.id === 'social' && !dati.nome && dati.tipo) {
         dati.nome = String(dati.tipo).charAt(0).toUpperCase() + String(dati.tipo).slice(1);
@@ -1022,6 +1089,7 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
       await saveOverride(section.id, codice, dati);
       onDone();
     } catch (e) { setMsg(e instanceof Error ? e.message : 'Salvataggio non riuscito.'); }
+    finally { setSaving(false); }
   };
   const toggleIcon = (key: string) => {
     const cur = Array.isArray(editing.icone) ? [...(editing.icone as string[])] : [];
@@ -1116,9 +1184,41 @@ export function ContentEditor({ sectionId, initial, onDone, onCancel }: {
       <h3>{editing.codice ? editTitle : newTitle}</h3>
       {dateTime.length > 0 && <div className="datetime-grid">{dateTime.map(renderField)}</div>}
       {rest.map(renderField)}
+      {section.id === 'ebook' && (
+        <div className="ebook-pdf-editor">
+          <p className="field-desc">
+            {ebookPaginePresenti.length
+              ? `${ebookPaginePresenti.length} ${ebookPaginePresenti.length === 1 ? 'pagina presente' : 'pagine presenti'}.`
+              : 'Nessuna pagina caricata.'}
+            {' '}PDF massimo 50 MB e 200 pagine per caricamento: le pagine
+            vengono ottimizzate automaticamente. Con le pagine caricate si
+            leggono quelle; il Link Canva resta facoltativo.
+          </p>
+          <input ref={pdfInput} type="file" accept="application/pdf,.pdf" hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void caricaPdf(file);
+            }} />
+          <div className="ebook-pdf-actions">
+            {ebookPaginePresenti.length === 0 ? (
+              <button type="button" className="small-btn" disabled={pdfBusy || saving}
+                onClick={() => scegliPdf('carica')}>Carica PDF</button>
+            ) : (
+              <>
+                <button type="button" className="small-btn" disabled={pdfBusy || saving}
+                  onClick={() => scegliPdf('aggiungi')}>Aggiungi pagine PDF</button>
+                <button type="button" className="small-btn" disabled={pdfBusy || saving}
+                  onClick={() => scegliPdf('sostituisci')}>Sostituisci PDF</button>
+              </>
+            )}
+          </div>
+          {pdfMsg && <p className="ebook-pdf-progress" aria-live="polite">{pdfMsg}</p>}
+        </div>
+      )}
       {msg && <p className="error">{msg}</p>}
-      <button className="primary save-btn" onClick={() => void save()}>{saveLabel}</button>
-      <button className="ghost-btn" onClick={onCancel}>Annulla</button>
+      <button className="primary save-btn" disabled={pdfBusy || saving}
+        onClick={() => void save()}>{saving ? 'Salvataggio…' : saveLabel}</button>
+      <button className="ghost-btn" disabled={pdfBusy} onClick={onCancel}>Annulla</button>
     </div>
   );
 }

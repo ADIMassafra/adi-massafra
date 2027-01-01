@@ -9,7 +9,13 @@ export interface Notice {
   codice: string; data: string; titolo: string; testo: string; aggiornato: string;
   importante: boolean; dataFine: string; oraFine: string;
 }
-export interface Ebook { codice: string; titolo: string; link: string; aggiornato: string; }
+export interface Ebook {
+  codice: string; titolo: string; link: string; aggiornato: string;
+  // Pagine immagine del PDF caricato (colonna «Anteprima» del foglio,
+  // stringa JSON di indirizzi); vuote = si usa il Link Canva, o le
+  // 30 pagine incluse per Etica Biblica.
+  pagine: string[];
+}
 export interface Hymn {
   codice: string; numero: number; titolo: string; testo: string; aggiornato: string;
   cartella: string; accordi: string; tonalita: string; trasposizione: number;

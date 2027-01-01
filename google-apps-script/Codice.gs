@@ -1,4 +1,4 @@
-// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi. Versione 3: archivio iscrizioni formattato oro/bronzo, date leggibili.
+// ADI Massafra — scrittura dell'app esterna nei fogli Google condivisi. Versione 4: pagine ebook PDF nella colonna Anteprima (stringa JSON), con conferma dei campi scritti.
 // Gira come Ezio. Protetto dal segreto WEBHOOK_SECRET (Proprietà script),
 // lo stesso valore va su Vercel come GOOGLE_SHEETS_WEBHOOK_SECRET.
 var CONTENUTI_ID = '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
@@ -22,7 +22,7 @@ var SEZIONI = {
   comunicazioni: { tab: 'Comunicazioni', campi: {
     data: 'Data', titolo: 'Titolo', testo: 'Testo', importante: 'Importante',
     dataFine: 'Data di fine', oraFine: 'Ora di fine' } },
-  ebook: { tab: 'Ebook', campi: { titolo: 'Titolo', link: 'Link Canva' } },
+  ebook: { tab: 'Ebook', campi: { titolo: 'Titolo', link: 'Link Canva', pagine: 'Anteprima' } },
   cantici: { tab: 'Cantici', campi: {
     numero: 'Numero', titolo: 'Titolo', testo: 'Testo', cartella: 'Cartella',
     accordi: 'Accordi', tonalita: 'Tonalità', trasposizione: 'Trasposizione' } },
@@ -54,7 +54,7 @@ function doPost(e) {
     if (body.action === 'registration-delete') return out(cancellaIscrizione(body));
     if (body.action === 'programme-cancel') return out(annullaProgramma(body));
     if (body.action === 'archive-backfill') return out(ricostruisciArchivio());
-    if (body.action === 'ping') return out({ ok: true, version: 3 });
+    if (body.action === 'ping') return out({ ok: true, version: 4 });
     return out({ ok: false, error: 'azione sconosciuta' });
   } catch (err) {
     return out({ ok: false, error: String(err && err.message || err) });
@@ -85,6 +85,11 @@ function trovaRiga(sheet, codice) {
   return 0;
 }
 function valore(campo, v) {
+  if (campo === 'pagine') {
+    // Pagine ebook: in «Anteprima» sta la stringa JSON degli
+    // indirizzi immagine, uguale per tutte le app.
+    return Array.isArray(v) ? JSON.stringify(v) : String(v || '');
+  }
   if (campo === 'icone') {
     return (Array.isArray(v) ? v : []).map(function (k) { return ICONE[k] || k; }).join(', ');
   }
@@ -109,14 +114,24 @@ function scriviContenuto(body) {
     sheet.getRange(row, 1).setValue(body.codice);
   }
   var dati = body.dati || {};
+  var campiScritti = [];
   Object.keys(spec.campi).forEach(function (campo) {
     if (!Object.prototype.hasOwnProperty.call(dati, campo)) return; // merge: tocca solo i campi inviati
     var col = colonna(headers, spec.campi[campo]);
-    if (col) sheet.getRange(row, col).setValue(valore(campo, dati[campo]));
+    if (col) {
+      sheet.getRange(row, col).setValue(valore(campo, dati[campo]));
+      campiScritti.push(campo);
+    }
   });
   var aggCol = colonna(headers, 'Aggiornato');
   if (aggCol && body.aggiornato) sheet.getRange(row, aggCol).setValue(body.aggiornato);
-  return { ok: true };
+  // Conferma dei campi scritti: l'app esterna così sa se le pagine
+  // ebook sono davvero finite in «Anteprima» o se lo script in uso
+  // è ancora quello vecchio (che non conferma niente).
+  return {
+    ok: true, campiScritti: campiScritti,
+    pagineScritte: campiScritti.indexOf('pagine') >= 0
+  };
 }
 
 function scriviIscrizione(body) {

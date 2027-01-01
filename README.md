@@ -8,7 +8,7 @@ Dentro l'app ci sono le sezioni che già conosci:
 
 - **Programmi**
 - **Comunicazioni**
-- **Ebook Classe Biblica**
+- **Ebook Classe Biblica** (da responsabile, nell'editor: **Carica PDF** per un ebook nuovo o senza pagine, **Aggiungi pagine PDF** per aggiungere in fondo, **Sostituisci PDF** per cambiare tutte le pagine; il Link Canva è facoltativo. Le pagine del PDF vengono ottimizzate e salvate nella colonna **Anteprima** del foglio Ebook, così le leggono tutte le app; Etica Biblica conserva le sue 30 pagine finché non viene sostituita)
 - **Cantici**
 - **Dirette** (da collaboratore, **Modifica copertina** fa scegliere l'immagine dalla galleria del dispositivo: viene caricata su Supabase e l'indirizzo salvato nel foglio Google, così la vedono tutti i lettori)
 - **Contatti** e **Social**
@@ -195,6 +195,8 @@ I contenuti (programmi, comunicazioni, ecc.) invece **non** richiedono aggiornam
 ---
 
 ## Limiti noti (importante da sapere)
+
+- **Pagine ebook e Apps Script:** per scrivere le pagine PDF nella colonna **Anteprima** del foglio serve il `Codice.gs` aggiornato (versione 4): incolla il nuovo codice in Apps Script e fai **Distribuisci → Gestisci distribuzioni → Modifica → Nuova versione → Distribuisci** (stesso URL). Finché non lo fai, le pagine caricate dall'app esterna restano su Supabase e si leggono nell'app esterna; dopo la nuova distribuzione, **Impostazioni → Google Fogli → Sincronizza ora** le sposta nel foglio per l'app Muse.
 
 - **I contenuti del foglio Google restano sincronizzati con l'app Muse.** Programmi, comunicazioni, cantici, ebook, dirette, contatti e social che stanno nel foglio Google vengono letti sia dall'app Muse sia da questa app esterna. Se modifichi il foglio (o lo modifica l'app Muse), l'app esterna vede gli stessi contenuti aggiornati.
 

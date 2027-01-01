@@ -838,3 +838,16 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
 .member-remove-confirm{background:var(--novita);color:var(--on-novita);border:0}
 .member-remove-actions button:disabled{opacity:.55;cursor:default}
 .member-remove-actions button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* Ebook PDF nell'editor: pulsanti Carica/Aggiungi/Sostituisci e
+   avanzamento del caricamento, in italiano. */
+.ebook-pdf-editor{display:flex;flex-direction:column;gap:.625rem}
+.ebook-pdf-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+.ebook-pdf-actions button{min-height:2.75rem;padding:.625rem 1rem;border-radius:999px;
+  border:1px solid var(--border);background:var(--surface);color:var(--text);font-weight:700}
+.ebook-pdf-actions button:disabled{opacity:.55;cursor:default}
+.ebook-pdf-progress{margin:0;color:var(--dim);font-size:.9rem;line-height:1.45}
+.ebook-next-preload{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.ebook-controls a{display:inline-flex;align-items:center;justify-content:center;
+  padding:.375rem .75rem;font-size:.875rem;font-weight:600;color:var(--text);
+  background:var(--surface);border:1px solid var(--border);border-radius:999px;text-decoration:none}

@@ -8,6 +8,7 @@ import {
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { recordCancellation } from "./_registrations.js";
 import { notifySaved } from "./_check.js";
+import { normalizeEbookDati, sheetPersistedPagine } from "./_ebook.js";
 
 // Salvataggio contenuti dal server.
 // Se Google Fogli è collegato (webhook Apps Script), la modifica va
@@ -163,6 +164,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ ok: false, error: "Tonalità non valida." });
     }
   }
+  // Ebook PDF: le pagine (array di indirizzi) diventano la stringa
+  // JSON da scrivere nella colonna «Anteprima» del foglio. Solo
+  // responsabili arrivano qui (requireAdmin sopra).
+  let ebookPagine = null;
+  if (sezione === "ebook" && !eliminato && dati && typeof dati === "object"
+      && Object.prototype.hasOwnProperty.call(dati, "pagine")) {
+    const normalized = normalizeEbookDati(dati);
+    if (normalized.error) return res.status(400).json({ ok: false, error: normalized.error });
+    dati = normalized.dati;
+    ebookPagine = normalized.pagine;
+  }
   const row = {
     sezione, codice, dati: dati || {}, eliminato: Boolean(eliminato),
     aggiornato_il: new Date().toISOString(),
@@ -193,6 +205,21 @@ export default async function handler(req, res) {
       eliminato: row.eliminato, aggiornato: row.aggiornato_il,
     });
     if (sheet.ok) {
+      // Script Apps Script vecchio: scrive titolo/link ma ignora
+      // «pagine» in silenzio. Se non conferma di averle scritte in
+      // «Anteprima», le pagine restano nell'override Supabase così
+      // l'app esterna le mostra subito; dopo la ridistribuzione
+      // dello script, «Sincronizza ora» le sposta nel foglio.
+      if (ebookPagine !== null && !sheetPersistedPagine(sheet)) {
+        // Nell'override solo le pagine: titolo e Link Canva stanno
+        // già nel foglio e restano quelli buoni per tutte le app.
+        await storeOverride(sb, { ...row, dati: { pagine: row.dati.pagine } });
+        const push = await notifySaved(row).catch(() => null);
+        return res.status(200).json({
+          ok: true, sheet: true, pagineOverride: true, archiveWarning, push,
+          warning: "Pagine salvate nell'app: per vederle anche nell'app Muse aggiorna il codice in Apps Script e fai una nuova distribuzione.",
+        });
+      }
       await clearOverride(sb, sezione, codice);
       const push = await notifySaved(row).catch(() => null);
       return res.status(200).json({ ok: true, sheet: true, archiveWarning, push });

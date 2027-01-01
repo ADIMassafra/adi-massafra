@@ -3,6 +3,7 @@ import { requireAdmin } from "./_auth.js";
 import { sheetsConfigured, sheetsWrite } from "./_sheets.js";
 import { clearOverride } from "./save-content.js";
 import { listCancellations } from "./_registrations.js";
+import { sheetPersistedPagine } from "./_ebook.js";
 
 // Sposta nel foglio Google tutte le modifiche rimaste su Supabase
 // (override), poi le toglie da Supabase: da lì in poi è tutt'una.
@@ -41,7 +42,15 @@ export default async function handler(req, res) {
       action: "content", sezione: o.sezione, codice: o.codice,
       dati: o.dati || {}, eliminato: Boolean(o.eliminato), aggiornato: o.aggiornato_il,
     });
-    if (sheet.ok) { synced++; await clearOverride(sb, o.sezione, o.codice); }
+    // Ebook: se lo script Apps Script è ancora quello vecchio, le
+    // pagine non finiscono in «Anteprima»: l'override resta su
+    // Supabase (non si perde niente) e si segnala cosa fare.
+    const pagineNonScritte = sheet.ok && o.sezione === "ebook"
+      && o.dati && Object.prototype.hasOwnProperty.call(o.dati, "pagine")
+      && !sheetPersistedPagine(sheet);
+    if (pagineNonScritte) {
+      errors.push("ebook: pagine non ancora nel foglio Google: aggiorna il codice in Apps Script (Codice.gs) e fai una nuova distribuzione, poi sincronizza di nuovo");
+    } else if (sheet.ok) { synced++; await clearOverride(sb, o.sezione, o.codice); }
     else errors.push(`${o.sezione}: ${sheet.error}`);
   }
   // Archivio iscrizioni: ricostruisce le schede per programma dalle

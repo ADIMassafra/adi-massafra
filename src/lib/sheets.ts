@@ -2,6 +2,7 @@ import {
   Contents, Programme, emptyContents, parseIcons, type Row,
 } from './types';
 import { fetchOverrides, type Override } from './supabase';
+import { parsePagine } from './ebook';
 
 // Hardcoded on purpose: a mistyped VITE_SHEET_ID in Vercel must not break contents.
 const SHEET_ID = '1uL6nQG41AJvlfla0KkglW5x_kcuWX_Znq9_ZGLEIG6Y';
@@ -150,10 +151,17 @@ export async function loadContents(): Promise<Contents> {
       oraFine: normTime(get(r, 'Ora di fine')),
     })).filter((n) => n.titolo), overrides, 'comunicazioni')
       .sort((a, b) => (b.data || b.aggiornato).localeCompare(a.data || a.aggiornato)),
+    // «Anteprima» contiene le pagine del PDF (stringa JSON di
+    // indirizzi immagine). L'override Supabase può portarle come
+    // array o stringa: normalizza sempre in array dopo il merge,
+    // così l'app funziona anche prima che lo script Apps Script
+    // aggiornato scriva le pagine nel foglio.
     ebook: applyOverrides(ebook.map((r, i) => ({
       codice: get(r, 'Codice') || `ebook-${i}`, titolo: get(r, 'Titolo'),
       link: get(r, 'Link Canva', 'Link'), aggiornato: get(r, 'Aggiornato'),
-    })).filter((e) => e.titolo), overrides, 'ebook'),
+      pagine: parsePagine(get(r, 'Anteprima')),
+    })).filter((e) => e.titolo), overrides, 'ebook')
+      .map((e) => ({ ...e, pagine: parsePagine(e.pagine) })),
     cantici: applyOverrides(cantici.map((r, i) => ({
       codice: get(r, 'Codice') || `inno-${i + 1}`, numero: Number(get(r, 'Numero')) || i + 1,
       titolo: get(r, 'Titolo'), testo: get(r, 'Testo'), aggiornato: get(r, 'Aggiornato'),

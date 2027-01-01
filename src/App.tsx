@@ -5,6 +5,7 @@ import {
 } from 'simple-icons';
 import { Contents, Programme, Notice, Ebook, Hymn, Diretta, Contact, Social, emptyContents, iconEmoji, iconName } from './lib/types';
 import { loadContents } from './lib/sheets';
+import { ebookPages, ebookPreview } from './lib/ebook';
 import { verseOfDay } from './lib/verses';
 import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, requestMusicistiProof, saveOverride, saveTrasposizione, supabase, uploadDiretteCover } from './lib/supabase';
@@ -1360,14 +1361,18 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
   // requestFullscreen nativo, così il browser non mostra l'avviso
   // "per uscire dalla modalità a schermo intero…".
   const toggleFull = () => setFallbackFull((v) => !v);
-  const totalPages = 30;
   if (editing) return <EditorView sectionId="ebook" initial={editing} onDone={() => { setEditing(null); setOpen(null); onSaved(); }} onCancel={() => setEditing(null)} />;
   if (open) {
-    const isEtica = open.codice === 'etica-biblica' || /etica/i.test(open.titolo);
+    // Pagine caricate da PDF («Anteprima» nel foglio) se ci sono;
+    // per Etica Biblica senza pagine salvate, le 30 incluse nell'app.
+    // Senza pagine, resta il Link Canva in sola visualizzazione.
+    const pagine = ebookPages(open);
+    const totalPages = pagine.length;
+    const current = Math.min(Math.max(1, page), Math.max(1, totalPages));
     return (
       <main className={`section ebook-reader${isFull ? ' is-fullscreen is-fallback' : ''}`}>
         <h2>{open.titolo}</h2>
-        {isEtica ? (
+        {pagine.length ? (
           <>
             <div className="ebook-page ebook-swipe"
               onPointerDown={(ev) => { if (zoom <= 1) swipeStart.current = { x: ev.clientX, y: ev.clientY }; }}
@@ -1376,26 +1381,32 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
                 if (!start || zoom > 1) return;
                 const dx = ev.clientX - start.x; const dy = ev.clientY - start.y;
                 if (Math.abs(dx) < 48 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
-                if (dx < 0 && page < totalPages) setPage(page + 1);
-                if (dx > 0 && page > 1) setPage(page - 1);
+                if (dx < 0 && current < totalPages) setPage(current + 1);
+                if (dx > 0 && current > 1) setPage(current - 1);
               }}
               onPointerCancel={() => { swipeStart.current = null; }}>
-              <img draggable={false} src={`/ebook/etica-biblica/pagina-${String(page).padStart(2, '0')}.jpg`}
-                alt={`Pagina ${page}`}
+              <img draggable={false} src={pagine[current - 1]}
+                alt={`Pagina ${current}`} loading="eager" decoding="async"
                 style={isFull
                   ? (zoom > 1 ? { width: `${zoom * 100}%`, maxWidth: 'none', maxHeight: 'none' } : undefined)
                   : { width: `${zoom * 100}%` }} />
+              {/* Solo la pagina successiva viene precaricata (lazy):
+                  le altre si scaricano quando si arriva lì. */}
+              {current < totalPages && (
+                <img className="ebook-next-preload" src={pagine[current]} alt=""
+                  aria-hidden="true" loading="lazy" decoding="async" />
+              )}
             </div>
             <div className="ebook-controls">
-              <button disabled={page <= 1} onClick={() => setPage(page - 1)}>‹ Indietro</button>
-              <span>Pagina {page} di {totalPages}</span>
-              <button disabled={page >= totalPages} onClick={() => setPage(page + 1)}>Avanti ›</button>
+              <button disabled={current <= 1} onClick={() => setPage(current - 1)}>‹ Indietro</button>
+              <span>Pagina {current} di {totalPages}</span>
+              <button disabled={current >= totalPages} onClick={() => setPage(current + 1)}>Avanti ›</button>
               <button onClick={() => setZoom(Math.max(1, zoom - 0.5))}>−</button>
               <button onClick={() => setZoom(Math.min(3, zoom + 0.5))}>+</button>
               <button onClick={toggleFull}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
             </div>
           </>
-        ) : (
+        ) : open.link ? (
           <>
             <div className="ebook-page">
               <iframe className="canva" title={open.titolo}
@@ -1403,8 +1414,13 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
             </div>
             <div className="ebook-controls">
               <button onClick={toggleFull}>{isFull ? 'Esci da tutto schermo' : 'Tutto schermo'}</button>
+              {/* Se Canva blocca l'incorporamento, resta l'apertura
+                  diretta in sola visualizzazione in una nuova scheda. */}
+              <a href={open.link} target="_blank" rel="noreferrer">Apri su Canva</a>
             </div>
           </>
+        ) : (
+          <p className="empty">Nessuna pagina caricata per questo ebook.</p>
         )}
       </main>
     );
@@ -1416,12 +1432,12 @@ function Ebooks({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:(
         {items.map((e) => (
           <article key={e.codice} className="card ebook-card"
             onClick={() => { mark(e.codice, e.aggiornato); setPage(1); setZoom(1); setOpen(e); }}>
-            {/etica/i.test(e.titolo) && <img src="/ebook/etica-biblica/pagina-03.jpg" alt="" />}
+            {ebookPreview(e) && <img src={ebookPreview(e)} alt="" loading="lazy" />}
             <div className="card-row"><strong>{e.titolo}</strong>{isNew(e.codice, e.aggiornato) && <Pill />}</div>
             {isAdmin && (
               <div className="contact-actions admin-actions" onClick={(ev) => ev.stopPropagation()}>
                 <button onClick={() => setEditing({ ...e })}>Modifica</button>
-                <button onClick={async () => { await saveOverride('ebook', e.codice, { titolo: e.titolo, link: e.link }); onSaved(); }}>Segnala aggiornamento</button>
+                <button onClick={async () => { await saveOverride('ebook', e.codice, { titolo: e.titolo, link: e.link, pagine: e.pagine }); onSaved(); }}>Segnala aggiornamento</button>
                 <button onClick={async () => { if (confirm('Eliminare questa voce da questa app?')) { await saveOverride('ebook', e.codice, {}, true); onSaved(); } }}>Elimina</button>
               </div>
             )}
