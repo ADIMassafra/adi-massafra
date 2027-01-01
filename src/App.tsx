@@ -1745,6 +1745,34 @@ function Cantici({ items, isNew, mark, isAdmin, isOwner, ownerUnlocked, onReques
 
 const youtubeId = (link: string) => (link || '').match(/(?:v=|youtu\.be\/|live\/|shorts\/|embed\/)([\w-]{6,})/)?.[1] ?? '';
 
+/** Apre il video nell'app YouTube del telefono (serve per i link
+ *  privati: nel browser YouTube non riconosce l'account, nell'app sì
+ *  se è collegato l'account autorizzato). Android: intent verso
+ *  com.google.android.youtube con fallback web automatico se l'app
+ *  manca. iOS: schema vnd.youtube con fallback web se resta visibile.
+ *  Desktop: nuova scheda web. */
+function openInYouTubeApp(link: string) {
+  const id = youtubeId(link);
+  const web = id ? `https://www.youtube.com/watch?v=${id}` : link;
+  if (!web) return;
+  const ua = navigator.userAgent || '';
+  if (/Android/i.test(ua) && id) {
+    window.location.href = `intent://www.youtube.com/watch?v=${id}#Intent;package=com.google.android.youtube;scheme=https;S.browser_fallback_url=${encodeURIComponent(web)};end`;
+    return;
+  }
+  if (/iPhone|iPad|iPod/i.test(ua) && id) {
+    const started = Date.now();
+    window.location.href = `vnd.youtube://watch?v=${id}`;
+    window.setTimeout(() => {
+      if (document.visibilityState === 'visible' && Date.now() - started < 2500) {
+        window.location.href = web;
+      }
+    }, 1200);
+    return;
+  }
+  window.open(web, '_blank', 'noopener,noreferrer');
+}
+
 /** Prepara la copertina scelta dalla galleria: se non è enorme resta
  *  l'originale (qualità intatta); le foto molto grandi vengono
  *  ridotte a 1920px con qualità alta, così si caricano in fretta e
@@ -1859,6 +1887,8 @@ function Dirette({ items, isNew, mark, onHeader, isAdmin, onSaved }: { onHeader:
               src={`https://www.youtube-nocookie.com/embed/${id}?rel=0`}
               allow="accelerometer; autoplay; encrypted-media; picture-in-picture" />
           : <p className="empty">Link non ancora inserito.</p>}
+        {open.link && <button type="button" className="primary youtube-app-btn"
+          onClick={() => openInYouTubeApp(open.link)}>Apri nell’app YouTube</button>}
         <div className="diretta-foot"><span>Tocca per guardare</span>{shareBtn(open)}</div>
         {isAdmin && <AdminActions sectionId="dirette" item={open as unknown as Record<string, unknown>}
           onEdit={() => setEditing({ ...open })} onSaved={() => { setOpen(null); onSaved(); }} />}

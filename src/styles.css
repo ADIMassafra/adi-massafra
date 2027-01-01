@@ -171,6 +171,7 @@ button { font: inherit; cursor: pointer; min-height: 2.25rem; }
 .ebook-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-top: 12px; }
 .ebook-controls button { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 8px 14px; font-weight: 600; }
 .canva, .youtube { width: 100%; aspect-ratio: 16 / 9; border: 0; border-radius: 14px; background: #000; }
+.youtube-app-btn { width: 100%; margin-top: 12px; }
 
 .search { margin: 10px 0; }
 .switch { display: flex; gap: 8px; margin: 12px 0; flex-wrap: wrap; }
