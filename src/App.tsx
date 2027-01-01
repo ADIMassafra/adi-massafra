@@ -24,14 +24,13 @@ const cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const fmtDateShort = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
 const fmtDate = (iso: string) => iso ? new Date(`${iso}T12:00:00`).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '';
 
-// Punto zero dichiarato da Ezio il 2027-01-01 (dopo l'inserimento
-// dei Cantici Extra inni di lode e Raccolta Massafra): al primo
+// Punto zero dichiarato da Ezio il 2027-01-01 alle 19:02: al primo
 // caricamento riuscito con questa versione, tutti i contenuti già
 // presenti sono considerati visti (nessun badge Novità, nessun
 // puntino rosso). Solo inserimenti/modifiche successive mostrano
-// il badge Novità. Per un nuovo punto zero basta cambiare questa
-// versione.
-const BASELINE_VERSION = '2027-01-01-punto-zero';
+// il badge Novità, salvo diversa indicazione di Ezio. Per un nuovo
+// punto zero basta cambiare questa versione.
+const BASELINE_VERSION = '2027-01-01-1902-punto-zero';
 
 function useSeen(contents: Contents, loadedOk: boolean) {
   const [seen, setSeen] = useState<Record<string, string>>(() => {
