@@ -11,7 +11,7 @@ import { currentParams, updateNav } from './lib/nav';
 import { registerParticipation, requestMusicistiProof, saveOverride, saveTrasposizione, supabase, uploadDiretteCover } from './lib/supabase';
 import Admin, { AdminActions, ContentEditor, spostaVoce } from './Admin';
 import { storedPasskey, verifyPasskey } from './lib/passkey';
-import { getDeviceId } from './lib/device';
+import { getDeviceId, getDeviceLabel } from './lib/device';
 import { applyPuntoZero, isNewItem, markSeen, migratedSeenState, newSeenState, snapshotSeen, type SeenState } from './lib/seen';
 import ElencoIscritti from './Iscritti';
 import { currentPushState, enableNotifications, ensureSubscribed, removePushRegistration, isIOS, isStandalone, pushSupported, registerServiceWorker, type PushState } from './lib/push';
@@ -190,7 +190,7 @@ export default function App() {
       const res = await fetch('/api/reader-access', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-        body: JSON.stringify({ action: 'check', deviceId: getDeviceId(), claimDevice: !quiet }),
+        body: JSON.stringify({ action: 'check', deviceId: getDeviceId(), deviceLabel: getDeviceLabel(), claimDevice: !quiet }),
       });
       const body = await res.json().catch(() => ({})) as {
         ok?: boolean; email?: string; role?: string; code?: string;
@@ -523,7 +523,7 @@ function ReaderAccessGate({ state, email: blockedEmail, code, onRetry, onAuthent
         const res = await fetch('/api/reader-access', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
-          body: JSON.stringify({ action: 'save-profile', deviceId: getDeviceId(), nome: nome.trim(), cognome: cognome.trim() }),
+          body: JSON.stringify({ action: 'save-profile', deviceId: getDeviceId(), deviceLabel: getDeviceLabel(), nome: nome.trim(), cognome: cognome.trim() }),
         });
         const body = await res.json().catch(() => ({})) as { ok?: boolean; error?: string };
         if (!res.ok || !body.ok) { setMsg(body.error || 'Salvataggio non riuscito: riprova tra poco.'); return; }

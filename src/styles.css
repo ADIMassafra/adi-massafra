@@ -857,3 +857,21 @@ body.install-banner-open .preview-pill{bottom:calc(7.6rem + env(safe-area-inset-
    al centro in ogni menù, come in home (Ezio, 2027-01-01). */
 .accesso-footer{display:flex;justify-content:center;margin-top:1.75rem}
 .accesso-footer .accesso{margin-top:0}
+
+/* Dispositivi collegati nella scheda membro (anteprime approvate
+   2027-01-02): conteggio, nome/modello, Rimuovi singolo o Protetto
+   per Ezio. Nessun ultimo accesso. */
+.member-devices{display:flex;flex-direction:column;gap:.65rem}
+.member-devices h4{margin:.35rem 0 .1rem;font-family:Georgia,"Times New Roman",serif;font-size:1.35rem}
+.member-device-row{display:flex;align-items:center;gap:.8rem;padding:.85rem 1rem;background:var(--surface);
+  border:1px solid color-mix(in srgb,var(--accent) 45%,var(--border));border-radius:1rem}
+.member-device-icon{flex:0 0 auto;color:var(--accent);display:grid;place-items:center}
+.member-device-label{flex:1 1 auto;min-width:0;font-size:1.05rem;overflow-wrap:anywhere}
+.member-device-remove{flex:0 0 auto;padding:.55rem 1.1rem;border-radius:999px;font-weight:700;
+  color:var(--novita);border:1px solid color-mix(in srgb,var(--novita) 45%,var(--border));
+  background:color-mix(in srgb,var(--novita) 7%,var(--surface))}
+.member-device-remove:disabled{opacity:.5}
+.member-device-protected{flex:0 0 auto;color:var(--accent);font-weight:700}
+.member-devices-empty,.member-devices-note{margin:0;padding:.9rem 1rem;border-radius:1rem;color:var(--dim);line-height:1.45;
+  background:color-mix(in srgb,var(--straordinario-bg) 45%,var(--surface));
+  border:1px solid color-mix(in srgb,var(--accent) 35%,var(--border))}

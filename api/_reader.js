@@ -1,5 +1,5 @@
 import { createHash, createHmac } from "crypto";
-import { adminClient, removePushForEmail, resetAllPushExceptOwner, sendToOwnerAndCollaborators, setPushRoleForEmail } from "./_push.js";
+import { adminClient, listPushDevices, removePushForDevice, removePushForEmail, resetAllPushExceptOwner, sendToOwnerAndCollaborators, setPushRoleForEmail } from "./_push.js";
 
 export const OWNER_EMAIL = "ezio91282@gmail.com";
 const URL_SB = "https://ommmagmgxamnaitfvttl.supabase.co";
@@ -74,6 +74,47 @@ export function canRemoveMember(actorRole, targetRole) {
 export function canResetDevice(actorRole, targetRole) {
   return targetRole === "reader" && memberRank(actorRole) >= 2;
 }
+
+// Rimozione di un singolo dispositivo collegato: stessa gerarchia
+// della rimozione persona. Ezio vede i suoi dispositivi ma nessuno
+// (nemmeno lui dalla scheda) li rimuove; il Pastore rimuove i
+// dispositivi di collaboratori e membri, i collaboratori solo
+// quelli dei membri.
+export function canRemoveDevice(actorRole, targetRole) {
+  if (!targetRole || targetRole === "owner") return false;
+  return memberRank(actorRole) > memberRank(targetRole) && memberRank(actorRole) >= 2;
+}
+
+// Nome leggibile del dispositivo dal browser, senza ultimo accesso:
+// es. "Telefono Android (SM-S918B)", "iPhone", "Tablet iPad",
+// "Computer Windows". Il modello Android a volte è generico (K):
+// in quel caso resta solo il tipo.
+export function deviceLabelFromUserAgent(userAgent) {
+  const ua = String(userAgent || "");
+  if (/iPad/i.test(ua)) return { label: "Tablet iPad", kind: "tablet" };
+  if (/iPhone/i.test(ua)) return { label: "iPhone", kind: "phone" };
+  if (/Android/i.test(ua)) {
+    const tablet = /Tablet/i.test(ua) || !/Mobile/i.test(ua);
+    const model = (ua.match(/Android[^;)]*;\s*([^;)]+?)(?:\s+Build\/|\))/i)?.[1] || "").trim();
+    const useful = model && !/^(K|wv|Mobile)$/i.test(model) ? ` (${model.slice(0, 40)})` : "";
+    return tablet
+      ? { label: `Tablet Android${useful}`, kind: "tablet" }
+      : { label: `Telefono Android${useful}`, kind: "phone" };
+  }
+  if (/CrOS/i.test(ua)) return { label: "Computer Chromebook", kind: "computer" };
+  if (/Windows/i.test(ua)) return { label: "Computer Windows", kind: "computer" };
+  if (/Macintosh|Mac OS/i.test(ua)) return { label: "Computer Mac", kind: "computer" };
+  if (/Linux/i.test(ua)) return { label: "Computer Linux", kind: "computer" };
+  return { label: "Dispositivo collegato", kind: "phone" };
+}
+export const cleanDeviceLabel = (value) => {
+  const label = String(value || "").replace(/\s+/g, " ").trim().slice(0, 80);
+  return label || null;
+};
+const cleanDeviceKind = (value, label) =>
+  ["phone", "tablet", "computer"].includes(value) ? value
+    : /tablet|iPad/i.test(label || "") ? "tablet"
+    : /computer/i.test(label || "") ? "computer" : "phone";
 
 // Nome e cognome scritti al primo accesso: li vede solo il
 // proprietario e collaboratori, negli elenchi Membri/Collaboratori autorizzati.
@@ -173,7 +214,10 @@ async function readState(sb) {
   const roles = data?.seen?.roles && typeof data.seen.roles === "object" ? data.seen.roles : {};
   const revokedAdmins = Array.isArray(data?.seen?.revokedAdmins)
     ? data.seen.revokedAdmins.map(cleanEmail).filter(Boolean) : [];
-  return { readers, profiles, requests, readerWatch, roles, revokedAdmins, deviceResetVersion: data?.seen?.deviceResetVersion || null, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
+  const devices = data?.seen?.devices && typeof data.seen.devices === "object" ? data.seen.devices : {};
+  const blockedDevices = data?.seen?.blockedDevices && typeof data.seen.blockedDevices === "object"
+    ? data.seen.blockedDevices : {};
+  return { readers, profiles, requests, readerWatch, roles, revokedAdmins, devices, blockedDevices, deviceResetVersion: data?.seen?.deviceResetVersion || null, seen: data?.seen || {}, updatedAt: data?.aggiornato_il || null, exists: Boolean(data) };
 }
 
 // Aggiornamento con controllo di versione: due operazioni quasi
@@ -192,18 +236,20 @@ async function updateState(mutator) {
       roles: structuredClone(state.roles || {}),
       revokedAdmins: [...(state.revokedAdmins || [])],
     };
-    const meta = { deviceResetVersion: state.deviceResetVersion || null };
+    const meta = { deviceResetVersion: state.deviceResetVersion || null,
+      devices: structuredClone(state.devices || {}),
+      blockedDevices: structuredClone(state.blockedDevices || {}) };
     const result = mutator(readers, profiles, requests, readerWatch, roleState, meta);
     if (result?.skipWrite) return result.value;
     const now = new Date(Date.now() + attempt + 1).toISOString();
     if (!state.exists) {
-      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now });
+      const { error } = await sb.from("push_state").insert({ id: STATE_ID, seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, devices: meta.devices, blockedDevices: meta.blockedDevices, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now });
       if (!error) return result?.value;
       if (error.code !== "23505") throw error;
       continue;
     }
     const { data, error } = await sb.from("push_state")
-      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now })
+      .update({ seen: { ...state.seen, readers, profiles, requests, readerWatch, roles: roleState.roles, revokedAdmins: roleState.revokedAdmins, devices: meta.devices, blockedDevices: meta.blockedDevices, deviceResetVersion: meta.deviceResetVersion }, aggiornato_il: now })
       .eq("id", STATE_ID).eq("aggiornato_il", state.updatedAt).select("id");
     if (error) throw error;
     if (data?.length) return result?.value;
@@ -247,6 +293,36 @@ async function notifyNewRequest(email, nome, cognome) {
   }
 }
 
+// Registro dispositivi collegati (scheda membro): per ogni email
+// impronta -> {label, kind}. Niente ultimo accesso salvato/mostrato.
+// Un dispositivo rimosso finisce in blockedDevices: quel browser
+// non rientra e non si ricollega da solo; un dispositivo nuovo sì.
+function registerDevice(meta, email, hash, info) {
+  if (!meta.devices[email] || typeof meta.devices[email] !== "object") meta.devices[email] = {};
+  const cur = meta.devices[email][hash];
+  const next = { label: info.label, kind: info.kind };
+  if (cur?.label === next.label && cur?.kind === next.kind) return false;
+  meta.devices[email][hash] = next;
+  return true;
+}
+const isBlockedDevice = (meta, email, hash) =>
+  Array.isArray(meta.blockedDevices?.[email]) && meta.blockedDevices[email].includes(hash);
+function blockDevice(meta, email, hash) {
+  if (!Array.isArray(meta.blockedDevices[email])) meta.blockedDevices[email] = [];
+  if (!meta.blockedDevices[email].includes(hash)) meta.blockedDevices[email].push(hash);
+  if (meta.devices[email]) delete meta.devices[email][hash];
+}
+export function publicDevices(devicesForEmail) {
+  return Object.entries(devicesForEmail || {})
+    .filter(([hash]) => /^[a-f0-9]{64}$/.test(hash))
+    .map(([hash, info]) => ({
+      id: hash,
+      label: cleanDeviceLabel(info?.label) || "Dispositivo collegato",
+      kind: cleanDeviceKind(info?.kind, info?.label),
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, "it"));
+}
+
 // Reset una tantum di tutti i dispositivi tranne quelli di Ezio
 // (2027-01-01): legami dispositivo dei membri azzerati e push di
 // tutti gli altri cancellate. Membri, ruoli e richieste restano;
@@ -267,13 +343,16 @@ export async function resetAllDevicesExceptOwner() {
       if (email === OWNER_EMAIL) continue;
       if (record?.deviceHash) { record.deviceHash = null; readers[email] = record; count += 1; }
     }
+    for (const email of Object.keys(meta.devices)) {
+      if (email !== OWNER_EMAIL) delete meta.devices[email];
+    }
     meta.deviceResetVersion = DEVICE_RESET_VERSION;
     return { value: count };
   });
   return { alreadyDone: false, readerDevicesReset, pushRemoved: push.removed, pushKeptOwner: push.keptOwner };
 }
 
-export async function checkReaderAccess(req, deviceId, claimDevice = false) {
+export async function checkReaderAccess(req, deviceId, claimDevice = false, deviceLabel = null) {
   const auth = await requireUser(req);
   if (auth.error) return auth;
   await resetAllDevicesExceptOwner().catch((e) => console.error("reset dispositivi:", e?.message || e));
@@ -281,22 +360,35 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
   if (!/^[A-Za-z0-9_-]{16,128}$/.test(device)) {
     return { error: "dispositivo non riconosciuto", status: 400, code: "device" };
   }
+  const hash = deviceHash(auth.email, device);
+  const info = cleanDeviceLabel(deviceLabel)
+    ? { label: cleanDeviceLabel(deviceLabel), kind: cleanDeviceKind(null, deviceLabel) }
+    : deviceLabelFromUserAgent(req.headers["user-agent"]);
   const adminRole = await actorRole(auth);
   if (adminRole === "owner" || adminRole === "pastor" || adminRole === "collaborator") {
     const role = adminRole;
-    const outcome = await updateState((readers, profiles) => {
-      const changed = applyProfile(readers, profiles, auth.email, auth.profile);
+    const outcome = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
+      if (role !== "owner" && isBlockedDevice(meta, auth.email, hash)) {
+        return { skipWrite: true, value: { blocked: true, needsProfile: false } };
+      }
+      let changed = applyProfile(readers, profiles, auth.email, auth.profile);
+      changed = registerDevice(meta, auth.email, hash, info) || changed;
       const needsProfile = !auth.isOwner && !hasProfile(readers, profiles, auth.email);
       return changed ? { value: { needsProfile } } : { skipWrite: true, value: { needsProfile } };
     });
+    if (outcome.blocked) {
+      return { error: "questo dispositivo è stato rimosso", status: 403, code: "device", email: auth.email, role };
+    }
     if (outcome.needsProfile) {
       return { error: "scrivi nome e cognome", status: 403, code: "profile", email: auth.email, role };
     }
     return { ...auth, role };
   }
-  const hash = deviceHash(auth.email, device);
-  const outcome = await updateState((readers, profiles, requests, readerWatch, roleState) => {
+  const outcome = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
     const record = readers[auth.email];
+    if (record && isBlockedDevice(meta, auth.email, hash)) {
+      return { skipWrite: true, value: { ok: false, code: "device" } };
+    }
     if (!record && roleState.revokedAdmins.includes(auth.email)) {
       // Rimosso dalla scheda membro: niente accesso e nessuna nuova
       // richiesta automatica riaprendo l'app. Rientra solo se Ezio
@@ -328,9 +420,10 @@ export async function checkReaderAccess(req, deviceId, claimDevice = false) {
     }
     const claimed = !record.deviceHash;
     const profileChanged = applyProfile(readers, profiles, auth.email, auth.profile);
+    const deviceChanged = registerDevice(meta, auth.email, hash, info);
     const needsProfile = !hasProfile(readers, profiles, auth.email);
     const last = Date.parse(record.lastAccessAt || "");
-    if (!claimed && !profileChanged && Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
+    if (!claimed && !profileChanged && !deviceChanged && Number.isFinite(last) && Date.now() - last < 24 * 60 * 60 * 1000) {
       return { skipWrite: true, value: { ok: true, claimed: false, needsProfile } };
     }
     record.deviceHash = hash;
@@ -488,7 +581,7 @@ export async function signUpReader(rawNome, rawCognome, rawEmail, rawPassword) {
   return { ok: true, email };
 }
 
-export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
+export async function saveOwnProfile(req, deviceId, rawNome, rawCognome, deviceLabel = null) {
   const nome = cleanName(rawNome);
   const cognome = cleanName(rawCognome);
   if (!validName(nome)) return { error: "Inserisci il nome.", status: 400 };
@@ -499,7 +592,13 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
   const collaborator = ownRole === "owner" || ownRole === "pastor" || ownRole === "collaborator";
   const device = String(deviceId || "").trim();
   const hash = /^[A-Za-z0-9_-]{16,128}$/.test(device) ? deviceHash(auth.email, device) : null;
-  const result = await updateState((readers, profiles, requests, readerWatch, roleState) => {
+  const info = cleanDeviceLabel(deviceLabel)
+    ? { label: cleanDeviceLabel(deviceLabel), kind: cleanDeviceKind(null, deviceLabel) }
+    : deviceLabelFromUserAgent(req.headers["user-agent"]);
+  const result = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
+    if (hash && ownRole !== "owner" && isBlockedDevice(meta, auth.email, hash)) {
+      return { skipWrite: true, value: { error: "questo dispositivo è stato rimosso", status: 403, code: "device", email: auth.email } };
+    }
     if (!collaborator) {
       const record = readers[auth.email];
       if (!record && roleState.revokedAdmins.includes(auth.email)) {
@@ -519,8 +618,11 @@ export async function saveOwnProfile(req, deviceId, rawNome, rawCognome) {
         return { skipWrite: true, value: { error: "account già collegato a un altro dispositivo", status: 403, code: "device", email: auth.email } };
       }
       if (!record.deviceHash) record.deviceHash = hash;
+      if (hash) registerDevice(meta, auth.email, hash, info);
       record.lastAccessAt = new Date().toISOString();
       readers[auth.email] = record;
+    } else if (hash) {
+      registerDevice(meta, auth.email, hash, info);
     }
     applyProfile(readers, profiles, auth.email, { nome, cognome });
     return { value: { ok: true, email: auth.email, role: collaborator ? ownRole : "reader" } };
@@ -549,7 +651,7 @@ export async function listReaders() {
 // camicia e cravatta oro accanto al Pastore, scudo dorato accanto ai collaboratori,
 // nessuna icona per i membri e nessuna etichetta accanto a Ezio
 // Pignatelli. Email e pulsanti stanno nella scheda del membro.
-export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles = {}, revokedAdmins = []) {
+export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles = {}, revokedAdmins = [], devicesByEmail = {}) {
   const revoked = new Set((revokedAdmins || []).map(cleanEmail));
   const byEmail = new Map();
   const put = (email, role, deviceRegistered, fallback = {}) => {
@@ -560,6 +662,7 @@ export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles =
       cognome: cleanName(profiles[email]?.cognome || cur?.cognome || fallback.cognome) || null,
       role,
       deviceRegistered,
+      devices: publicDevices(devicesByEmail[email]),
     });
   };
   for (const reader of readers || []) {
@@ -592,6 +695,7 @@ export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles =
     cognome: OWNER_NAME.cognome,
     role: "owner",
     deviceRegistered: false,
+    devices: publicDevices(devicesByEmail[OWNER_EMAIL]),
   });
   const display = (m) => [m.nome, m.cognome].filter(Boolean).join(" ") || m.email;
   return [...byEmail.values()].sort((a, b) => display(a).localeCompare(display(b), "it"));
@@ -599,9 +703,10 @@ export function mergeMembers(readers, collaboratorEmails, profiles = {}, roles =
 
 export async function listMembers(auth) {
   const sb = adminClient();
-  const [{ readers, profiles, roles, revokedAdmins }, legacy] = await Promise.all([
+  const [{ readers, profiles, roles, revokedAdmins, devices, blockedDevices }, legacy, pushDevices] = await Promise.all([
     readState(sb),
     legacyCollaboratorEmails(auth?.token),
+    listPushDevices().catch(() => []),
   ]);
   const readerList = Object.entries(readers).map(([email, record]) => ({
     email,
@@ -615,7 +720,29 @@ export async function listMembers(auth) {
       profileMap[email] = { nome: cleanName(p.nome), cognome: cleanName(p.cognome) };
     }
   }
-  return mergeMembers(readerList, legacy, profileMap, roles, revokedAdmins);
+  // Dispositivi: registro dedicato + quelli già noti dalle push
+  // (collegati prima di questa funzione) + unico dispositivo del
+  // membro. I rimossi/bloccati non ricompaiono. Niente ultimo accesso.
+  const devicesByEmail = structuredClone(devices || {});
+  const addDevice = (email, hash, info) => {
+    if (!email || !/^[a-f0-9]{64}$/.test(hash || "")) return;
+    if (Array.isArray(blockedDevices?.[email]) && blockedDevices[email].includes(hash)) return;
+    if (!devicesByEmail[email]) devicesByEmail[email] = {};
+    if (!devicesByEmail[email][hash]) devicesByEmail[email][hash] = info;
+  };
+  for (const d of pushDevices) addDevice(d.email, d.deviceHash, deviceLabelFromUserAgent(d.userAgent));
+  for (const [email, record] of Object.entries(readers)) {
+    if (record?.deviceHash) addDevice(email, record.deviceHash, { label: "Dispositivo collegato", kind: "phone" });
+  }
+  // Membro semplice: un solo dispositivo, quello collegato.
+  for (const [email, record] of Object.entries(readers)) {
+    const role = roles[email] || (legacy.includes(email) && !revokedAdmins.includes(email) ? "collaborator" : null);
+    if (role !== "pastor" && role !== "collaborator" && email !== OWNER_EMAIL) {
+      devicesByEmail[email] = record?.deviceHash && devicesByEmail[email]?.[record.deviceHash]
+        ? { [record.deviceHash]: devicesByEmail[email][record.deviceHash] } : {};
+    }
+  }
+  return mergeMembers(readerList, legacy, profileMap, roles, revokedAdmins, devicesByEmail);
 }
 
 // Profili nome/cognome per l'elenco collaboratori del proprietario.
@@ -693,17 +820,54 @@ export async function resetReaderDevice(rawEmail) {
   // Ezio, Pastore e collaboratori entrano da più dispositivi: il
   // reset vale solo per i membri (un solo dispositivo).
   if (email === OWNER_EMAIL) return { error: "Ezio Pignatelli non si può resettare.", status: 409 };
-  return updateReaders((readers) => {
+  return updateReaders((readers, profiles, requests, readerWatch, roleState, meta) => {
     if (!readers[email]) return { skipWrite: true, value: { error: "Membro non trovato.", status: 404 } };
+    if (readers[email].deviceHash) blockDevice(meta, email, readers[email].deviceHash);
     readers[email].deviceHash = null;
+    delete meta.devices[email];
     return { value: { ok: true, email } };
   });
+}
+
+// Rimozione di un singolo dispositivo dalla scheda, con gerarchia
+// server: quel browser viene bloccato e le sue push cancellate,
+// gli altri dispositivi della persona restano collegati.
+export async function removeMemberDevice(auth, rawEmail, rawDeviceId) {
+  const email = cleanEmail(rawEmail);
+  const hash = String(rawDeviceId || "").trim().toLowerCase();
+  if (!validEmail(email)) return { error: "Scrivi un’email valida.", status: 400 };
+  if (email === OWNER_EMAIL) return { error: "I dispositivi di Ezio Pignatelli non si possono rimuovere.", status: 409 };
+  if (!/^[a-f0-9]{64}$/.test(hash)) return { error: "Dispositivo non valido.", status: 400 };
+  const actor = await actorRole(auth);
+  const members = await listMembers(auth);
+  const target = members.find((m) => m.email === email);
+  if (!target) return { error: "Membro non trovato.", status: 404 };
+  if (!canRemoveDevice(actor, target.role)) {
+    return { error: target.role === "pastor"
+      ? "I dispositivi del Pastore li può rimuovere solo Ezio."
+      : target.role === "collaborator"
+        ? "I dispositivi di un collaboratore li possono rimuovere solo Ezio e il Pastore."
+        : "Non puoi rimuovere questo dispositivo.", status: 403 };
+  }
+  if (!target.devices?.some((d) => d.id === hash)) {
+    return { error: "Dispositivo non trovato: ricarica l’elenco.", status: 404 };
+  }
+  const result = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
+    blockDevice(meta, email, hash);
+    if (readers[email]?.deviceHash === hash) readers[email].deviceHash = null;
+    return { value: { ok: true, email, deviceId: hash } };
+  });
+  if (result.error) return result;
+  await removePushForDevice(email, hash).catch((e) => console.error("push dispositivo:", e?.message || e));
+  return result;
 }
 
 export async function removeReader(rawEmail) {
   const email = cleanEmail(rawEmail);
   if (email === OWNER_EMAIL) return { error: "Ezio Pignatelli non si può rimuovere.", status: 409 };
-  return updateReaders((readers, profiles, requests, readerWatch, roleState) => {
+  return updateReaders((readers, profiles, requests, readerWatch, roleState, meta) => {
+    delete meta.devices[email];
+    delete meta.blockedDevices[email];
     // Anche un collaboratore storico (solo riga admin_users) va
     // rimosso: la revoca salvata qui gli chiude l'accesso.
     delete readers[email];
@@ -747,7 +911,7 @@ export async function setMemberRole(auth, rawEmail, role, enabled) {
       status: 403,
     };
   }
-  const result = await updateState((readers, profiles, requests, readerWatch, roleState) => {
+  const result = await updateState((readers, profiles, requests, readerWatch, roleState, meta) => {
     if (role === "pastor") {
       roleState.roles[email] = enabled ? "pastor" : "collaborator";
     } else if (enabled) {
@@ -763,6 +927,10 @@ export async function setMemberRole(auth, rawEmail, role, enabled) {
       } else {
         readers[email].deviceHash = null;
       }
+      // Da responsabile a membro: i vecchi dispositivi non valgono
+      // più come unico dispositivo; il prossimo accesso collega
+      // quello usato e gli altri restano fuori.
+      delete meta.devices[email];
     }
     if (enabled || role === "pastor") {
       roleState.revokedAdmins = roleState.revokedAdmins.filter((value) => value !== email);

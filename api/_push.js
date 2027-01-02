@@ -133,6 +133,53 @@ export async function unregisterPushEndpoint(endpoint) {
   return { removed: data?.length || 0 };
 }
 
+// Dispositivi noti dalle iscrizioni push: servono a mostrare subito
+// anche i dispositivi collegati prima del registro dispositivi.
+// Restituisce solo email, impronta dispositivo e nome dal browser:
+// mai endpoint o chiavi push.
+export async function listPushDevices() {
+  const sb = adminClient();
+  const [{ data: subs, error }, { registry }] = await Promise.all([
+    sb.from("push_subscriptions").select("endpoint,user_agent"),
+    readPushRegistry(sb),
+  ]);
+  if (error) throw error;
+  const byEndpoint = new Map((subs || []).map((sub) => [pushEndpointKey(sub.endpoint), sub]));
+  const out = [];
+  for (const [key, entry] of Object.entries(registry.subscriptions)) {
+    const sub = byEndpoint.get(key);
+    if (!sub || !entry?.email || !entry?.deviceHash) continue;
+    out.push({ email: cleanEmail(entry.email), deviceHash: entry.deviceHash,
+      userAgent: String(sub.user_agent || "") });
+  }
+  return out;
+}
+
+// Rimozione push di un solo dispositivo (non di tutta la persona).
+export async function removePushForDevice(rawEmail, deviceHash) {
+  const email = cleanEmail(rawEmail);
+  if (!email || email === OWNER_EMAIL || !deviceHash) return { removed: 0 };
+  const sb = adminClient();
+  const { registry } = await readPushRegistry(sb);
+  const keys = Object.entries(registry.subscriptions)
+    .filter(([, entry]) => cleanEmail(entry?.email) === email && entry?.deviceHash === deviceHash)
+    .map(([key]) => key);
+  if (!keys.length) return { removed: 0 };
+  const { data: subs, error } = await sb.from("push_subscriptions").select("id,endpoint");
+  if (error) throw error;
+  const ids = (subs || []).filter((sub) => keys.includes(pushEndpointKey(sub.endpoint))).map((sub) => sub.id);
+  if (ids.length) {
+    const { error: deleteError } = await sb.from("push_subscriptions").delete().in("id", ids);
+    if (deleteError) throw deleteError;
+  }
+  await updatePushRegistry((next) => {
+    let changed = false;
+    for (const key of keys) if (next.subscriptions[key]) { delete next.subscriptions[key]; changed = true; }
+    return changed ? { value: true } : { skipWrite: true, value: true };
+  });
+  return { removed: ids.length };
+}
+
 export async function removePushForEmail(rawEmail) {
   const email = cleanEmail(rawEmail);
   if (!email || email === OWNER_EMAIL) return { removed: 0 };
@@ -209,10 +256,12 @@ export async function resetAllPushExceptOwner() {
   return { removed: removeIds.length, keptOwner: keepKeys.size };
 }
 
-export function isAuthorizedPushEntry(entry, readers, collaborators) {
+export function isAuthorizedPushEntry(entry, readers, collaborators, blockedDevices = {}) {
   if (!entry || typeof entry !== "object") return false;
   const email = cleanEmail(entry.email);
   if (!email) return false;
+  if (entry.deviceHash && Array.isArray(blockedDevices?.[email])
+    && blockedDevices[email].includes(entry.deviceHash)) return false;
   if (entry.role === "owner") return email === OWNER_EMAIL;
   if (entry.role === "collaborator" || entry.role === "pastor") {
     return (collaborators || []).map(cleanEmail).includes(email);
@@ -248,7 +297,9 @@ async function readRoleState(sb) {
   const roles = data?.seen?.roles && typeof data.seen.roles === "object" ? data.seen.roles : {};
   const revokedAdmins = Array.isArray(data?.seen?.revokedAdmins)
     ? data.seen.revokedAdmins.map(cleanEmail).filter(Boolean) : [];
-  return { roles, revokedAdmins };
+  const blockedDevices = data?.seen?.blockedDevices && typeof data.seen.blockedDevices === "object"
+    ? data.seen.blockedDevices : {};
+  return { roles, revokedAdmins, blockedDevices };
 }
 
 // Cancella davvero dal database ogni iscrizione che non risulta
@@ -262,7 +313,7 @@ export async function cleanupUnauthorizedPush() {
     sb.from("push_subscriptions").select("id,endpoint,keys"),
     readPushRegistry(sb),
     readReaders(sb),
-    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [] })),
+    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [], blockedDevices: {} })),
   ]);
   // Collaboratori effettivi: elenco sincronizzato + ruoli salvati
   // dal server, meno chi è stato rimosso/retrocesso.
@@ -282,7 +333,7 @@ export async function cleanupUnauthorizedPush() {
     const key = pushEndpointKey(sub.endpoint);
     liveKeys.add(key);
     const entry = registry.subscriptions[key];
-    if (isAuthorizedPushEntry(entry, readers, effectiveCollaborators)
+    if (isAuthorizedPushEntry(entry, readers, effectiveCollaborators, roleState.blockedDevices)
       && !(entry?.role !== "reader" && roleState.revokedAdmins.includes(cleanEmail(entry?.email))
         && !roleState.roles[cleanEmail(entry?.email)])) {
       authorized.push({ ...sub, entry });
@@ -334,7 +385,7 @@ export async function syncAuthorizedCollaborators(emails) {
   const sb = adminClient();
   const [{ registry }, roleState] = await Promise.all([
     readPushRegistry(sb),
-    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [] })),
+    readRoleState(sb).catch(() => ({ roles: {}, revokedAdmins: [], blockedDevices: {} })),
   ]);
   const collaborators = [...new Set([
     ...(emails || []).map(cleanEmail),

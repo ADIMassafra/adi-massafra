@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, ChevronRight, Pencil, Trash2, RotateCcw, Copy, Check, ShieldCheck } from 'lucide-react';
+import { KeyRound, Users, BookOpenCheck, ClipboardList, ImageDown, LayoutGrid, Sheet, Fingerprint, ChevronUp, ChevronDown, ChevronRight, Pencil, Trash2, RotateCcw, Copy, Check, ShieldCheck, Smartphone, Tablet, Monitor } from 'lucide-react';
 import type { Contents } from './lib/types';
 import { ICONS } from './lib/types';
 import { fetchRegistrations, reorderVoce, saveOverride, supabase, supabaseConfigured, syncSheet } from './lib/supabase';
@@ -200,8 +200,10 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   // Collaboratori > Membri. Nella lista solo nome e cognome (camicia
   // e cravatta oro per il Pastore, scudo dorato per i collaboratori); email, pulsanti
   // e ruoli nella scheda del membro.
+  type Dispositivo = { id: string; label: string; kind: 'phone' | 'tablet' | 'computer' };
   type Membro = { email: string; nome?: string | null; cognome?: string | null;
-    role: 'reader' | 'collaborator' | 'pastor' | 'owner'; deviceRegistered: boolean };
+    role: 'reader' | 'collaborator' | 'pastor' | 'owner'; deviceRegistered: boolean;
+    devices?: Dispositivo[] };
   // Ruolo di chi sta guardando, deciso dal server: decide quali
   // pulsanti di ruolo e rimozione si vedono nella scheda.
   const [actorRole, setActorRole] = useState<'owner' | 'pastor' | 'collaborator' | null>(null);
@@ -280,7 +282,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
   }, [msg]);
 
   const readerAccessAction = useCallback(async (action: string, email?: string,
-    extra?: { role?: string; enabled?: boolean }) => {
+    extra?: { role?: string; enabled?: boolean; deviceId?: string }) => {
     if (!supabase) throw new Error('Supabase non configurato');
     const { data: { session } } = await supabase.auth.getSession();
     if (!session) throw new Error('Accedi di nuovo come responsabile, poi riprova.');
@@ -483,7 +485,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
     email: l.email, nome: l.nome, cognome: l.cognome,
     role: l.email.toLowerCase() === OWNER_EMAIL ? 'owner' as const
       : collaboratori.some((c) => c.toLowerCase() === l.email.toLowerCase()) ? 'collaborator' as const : 'reader' as const,
-    deviceRegistered: l.deviceRegistered,
+    deviceRegistered: l.deviceRegistered, devices: [],
   }));
   const membroSel = membroAperto
     ? membriVisibili.find((m) => m.email.toLowerCase() === membroAperto.toLowerCase()) ?? null
@@ -693,9 +695,7 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 }
                 if (membroSel.role !== 'reader') {
                   setLettoriMsg('');
-                  setLettoriError(membroSel.role === 'pastor'
-                    ? 'È il Pastore: entra da più dispositivi, quindi Reset dispositivo non serve.'
-                    : 'È un collaboratore: entra da più dispositivi, quindi Reset dispositivo non serve.');
+                  setLettoriError('Entra da più dispositivi: rimuovi il singolo dispositivo dall’elenco qui sotto.');
                   return;
                 }
                 if (!membroSel.deviceRegistered) {
@@ -722,6 +722,41 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
                 name: memberDisplayName(membroSel),
                 role: membroSel.role,
               })}><Trash2 size={16} aria-hidden /> Rimuovi</button>
+          </div>
+          <div className="member-devices">
+            <h4>Dispositivi collegati ({membroSel.devices?.length ?? 0})</h4>
+            {(membroSel.devices?.length ?? 0) === 0 ? (
+              <p className="member-devices-empty">Nessun dispositivo collegato: comparirà qui dopo il primo accesso nell’app.</p>
+            ) : membroSel.devices!.map((d) => (
+              <div key={d.id} className="member-device-row">
+                <span className="member-device-icon" aria-hidden>
+                  {d.kind === 'tablet' ? <Tablet size={22} /> : d.kind === 'computer' ? <Monitor size={22} /> : <Smartphone size={22} />}
+                </span>
+                <strong className="member-device-label">{d.label}</strong>
+                {membroSel.role === 'owner' ? (
+                  <span className="member-device-protected">Protetto</span>
+                ) : actorRank > targetRank(membroSel.role) ? (
+                  <button type="button" className="member-device-remove" disabled={lettoriBusy}
+                    onClick={async () => {
+                      if (!confirm(`Rimuovere ${d.label} dai dispositivi collegati di ${memberDisplayName(membroSel)}? Solo questo dispositivo non potrà più entrare; gli altri restano collegati.`)) return;
+                      setLettoriMsg(''); setLettoriError(''); setLettoriBusy(true);
+                      try {
+                        await readerAccessAction('remove-device', membroSel.email, { deviceId: d.id });
+                        setLettoriMsg(`Dispositivo rimosso: ${d.label}.`);
+                      } catch (e) {
+                        setLettoriError(e instanceof Error ? e.message : 'Rimozione dispositivo non riuscita: riprova.');
+                      } finally { setLettoriBusy(false); }
+                    }}>Rimuovi</button>
+                ) : null}
+              </div>
+            ))}
+            <p className="member-devices-note">
+              {membroSel.role === 'owner'
+                ? 'I tuoi dispositivi: nessuno può rimuoverli.'
+                : actorRank > targetRank(membroSel.role)
+                  ? 'Rimuovi solo il dispositivo che scegli.'
+                  : 'Dispositivi collegati a questa persona.'}
+            </p>
           </div>
           {membroSel.role !== 'owner' && effectiveActor !== 'collaborator' && (
             <div className="member-role-actions" aria-label="Ruoli">
@@ -750,11 +785,11 @@ export default function Admin({ contents, onSaved }: { contents: Contents; onSav
             {membroSel.role === 'owner'
               ? 'Da qui non si può rimuovere né resettare.'
               : membroSel.role === 'pastor'
-                ? 'È il Pastore: ha gli stessi permessi dei collaboratori, può assegnare o togliere il ruolo Collaboratore e rimuovere collaboratori e membri. Entra da più dispositivi, quindi Reset dispositivo non serve.'
+                ? 'È il Pastore: ha gli stessi permessi dei collaboratori, può assegnare o togliere il ruolo Collaboratore e rimuovere collaboratori e membri. Entra da più dispositivi: da qui puoi rimuovere un singolo dispositivo.'
                 : membroSel.role === 'collaborator'
                   ? actorRank > targetRank(membroSel.role)
-                    ? 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Con Rimuovi perde subito accesso e notifiche.'
-                    : 'È un collaboratore: può entrare da più dispositivi, quindi Reset dispositivo non serve. Lo possono rimuovere solo Ezio e il Pastore.'
+                    ? 'È un collaboratore: può entrare da più dispositivi, rimuovibili uno alla volta qui sopra. Con Rimuovi perde subito accesso e notifiche.'
+                    : 'È un collaboratore: può entrare da più dispositivi. I suoi dispositivi li possono rimuovere solo Ezio e il Pastore.'
                   : membroSel.deviceRegistered
                     ? 'Dispositivo collegato: da qui puoi copiare l’email, resettare il dispositivo o rimuoverlo.'
                     : 'Nessun dispositivo collegato: deve prima entrare nell’app e il primo accesso collegherà il suo dispositivo.'}

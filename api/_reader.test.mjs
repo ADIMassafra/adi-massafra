@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  canRemoveMember, canResetDevice, canSetRole, effectiveAdminRole, mergeMembers, OWNER_EMAIL,
+  canRemoveDevice, canRemoveMember, canResetDevice, canSetRole, deviceLabelFromUserAgent, effectiveAdminRole, mergeMembers, OWNER_EMAIL, publicDevices,
 } from "./_reader.js";
 import { isAuthorizedPushEntry } from "./_push.js";
 
@@ -130,4 +130,39 @@ test("push: il Pastore riceve come collaboratore, il rimosso no", () => {
     { email: "rimosso@esempio.it", role: "pastor" }, {}, collaborators), false);
   assert.equal(isAuthorizedPushEntry(
     { email: OWNER_EMAIL, role: "owner" }, {}, collaborators), true);
+});
+
+test("dispositivi collegati: gerarchia rimozione singola, Ezio protetto", () => {
+  assert.equal(canRemoveDevice("owner", "pastor"), true);
+  assert.equal(canRemoveDevice("owner", "collaborator"), true);
+  assert.equal(canRemoveDevice("owner", "reader"), true);
+  assert.equal(canRemoveDevice("owner", "owner"), false);
+  assert.equal(canRemoveDevice("pastor", "collaborator"), true);
+  assert.equal(canRemoveDevice("pastor", "reader"), true);
+  assert.equal(canRemoveDevice("pastor", "pastor"), false);
+  assert.equal(canRemoveDevice("pastor", "owner"), false);
+  assert.equal(canRemoveDevice("collaborator", "reader"), true);
+  assert.equal(canRemoveDevice("collaborator", "collaborator"), false);
+  assert.equal(canRemoveDevice("collaborator", "owner"), false);
+});
+
+test("dispositivi collegati: nome/modello senza ultimo accesso", () => {
+  assert.deepEqual(deviceLabelFromUserAgent("Mozilla/5.0 (Linux; Android 14; SM-S918B Build/UP1A) Mobile Safari"),
+    { label: "Telefono Android (SM-S918B)", kind: "phone" });
+  assert.deepEqual(deviceLabelFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0) Safari"),
+    { label: "iPhone", kind: "phone" });
+  assert.deepEqual(deviceLabelFromUserAgent("Mozilla/5.0 (iPad; CPU OS 17_0) Safari"),
+    { label: "Tablet iPad", kind: "tablet" });
+  const hash = "a".repeat(64);
+  const devices = publicDevices({ [hash]: { label: "Telefono Android", kind: "phone", lastAccessAt: "2027-01-01" } });
+  assert.deepEqual(devices, [{ id: hash, label: "Telefono Android", kind: "phone" }]);
+  const members = mergeMembers([], [], {}, {}, [], { [OWNER_EMAIL]: { [hash]: { label: "Telefono Android", kind: "phone" } } });
+  assert.equal(members.find((m) => m.email === OWNER_EMAIL).devices.length, 1);
+});
+
+test("push: dispositivo rimosso non riceve notifiche", () => {
+  const hash = "b".repeat(64);
+  assert.equal(isAuthorizedPushEntry(
+    { email: "c@esempio.it", role: "collaborator", deviceHash: hash },
+    {}, ["c@esempio.it"], { "c@esempio.it": [hash] }), false);
 });

@@ -1,6 +1,6 @@
 import {
   actorRole, addReader, approveReader, canResetDevice, checkReaderAccess, listMembers, listProfiles, listReaders, listRequests,
-  rejectReader, removeMember, requireUser, resetReaderDevice, saveOwnProfile, setMemberRole, signUpReader,
+  rejectReader, removeMember, removeMemberDevice, requireUser, resetReaderDevice, saveOwnProfile, setMemberRole, signUpReader,
 } from "./_reader.js";
 import { removePushForEmail } from "./_push.js";
 
@@ -27,14 +27,14 @@ export default async function handler(req, res) {
       });
     }
     if (action === "check") {
-      const access = await checkReaderAccess(req, req.body?.deviceId, req.body?.claimDevice === true);
+      const access = await checkReaderAccess(req, req.body?.deviceId, req.body?.claimDevice === true, req.body?.deviceLabel);
       if (access.error) {
         return res.status(access.status).json({ ok: false, error: access.error, code: access.code, email: access.email, role: access.role });
       }
       return res.status(200).json({ ok: true, email: access.email, role: access.role });
     }
     if (action === "save-profile") {
-      const result = await saveOwnProfile(req, req.body?.deviceId, req.body?.nome, req.body?.cognome);
+      const result = await saveOwnProfile(req, req.body?.deviceId, req.body?.nome, req.body?.cognome, req.body?.deviceLabel);
       if (result.error) {
         return res.status(result.status).json({ ok: false, error: result.error, code: result.code, email: result.email });
       }
@@ -86,6 +86,8 @@ export default async function handler(req, res) {
             ? await resetReaderDevice(req.body?.email)
             : action === "remove"
               ? await removeMember(auth, req.body?.email)
+              : action === "remove-device"
+                ? await removeMemberDevice(auth, req.body?.email, req.body?.deviceId)
               : action === "set-role"
                 ? await setMemberRole(auth, req.body?.email, String(req.body?.role || ""), req.body?.enabled === true)
                 : { error: "Operazione non valida.", status: 400 };
