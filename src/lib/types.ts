@@ -57,6 +57,7 @@ export const ICONS: { key: string; emoji: string; nome: string }[] = [
   { key: 'ospite', emoji: '👔', nome: 'Ospite' },
   { key: 'agape', emoji: '🍽️', nome: 'Agape' },
   { key: 'uscita', emoji: '🚌', nome: 'Uscita' },
+  { key: 'tenda', emoji: '⛺', nome: 'Tenda' },
 ];
 export const iconEmoji = (key: string) => ICONS.find((i) => i.key === key)?.emoji ?? '';
 export const iconName = (key: string) => ICONS.find((i) => i.key === key)?.nome ?? key;
